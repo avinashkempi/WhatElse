@@ -10,6 +10,11 @@ export interface AgentStepEvent {
   event_id?: string;
   agent: string;
   label: string;
+  role?: string;
+  summary?: string;
+  tools_used?: string[];
+  duration_ms?: number;
+  details?: Record<string, unknown>;
   provider?: string;
   model?: string;
   use_case_id?: string;

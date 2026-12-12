@@ -2,51 +2,65 @@
 
 Voice-first, multi-agent Python workspace built with **FastAPI**, **LangGraph**, **Groq / Gemini / Sarvam**, and **Neon Postgres (`pgvector`)** on `$0/month` free tiers (no Docker).
 
-## Architecture
+## Key Features
 
-- **`backend/`** — Unified Python 3.12 (`uv`) FastAPI + LangGraph Orchestrator + plugin `use_cases/` (`freelancer`, `generic`) + `KeyPool`/`ProviderRouter` + `edge-tts`.
-- **`frontend/`** — Fresh React 19 + Vite + Tailwind CSS v4 voice-first UI using Warm Paper & Ink / Matte Obsidian style tokens.
-- **Database** — Neon Postgres (`super-wind-59299448`) with `pgvector` and `AsyncPostgresSaver` thread checkpointing.
+- **Voice-First Studio UI:** Single-screen intake with live waveform recording, audio clip upload, 3 Hackathon Demo samples, tap-to-edit transcript, and a two-column workspace with an **Interactive Agent Trace Panel**.
+- **Orchestrator + Plugin Use Cases (`backend/src/backend/agents/use_cases/`):**
+  - `freelancer`: 3-agent subgraph (Requirement Extractor → Gap & Risk Critic with `0–100%` completeness scorer, scope-creep risk metrics & `pgvector` memory → smart `interrupt()` → WhatsApp/Email Follow-Up Strategist).
+  - `real_estate`: 3-agent site-visit subgraph (Property Extractor → Due-Diligence Critic with deterministic `₹/sq.ft` price metrics & readiness scorer → Broker/Owner Follow-Up Advisor).
+  - `generic`: Universal Gap Finder fallback with deterministic 5W1H clarity scoring.
+- **Multi-Turn Follow-Ups (`/refine`):** Continue refining a completed session with voice or text without re-routing or redundant interruptions.
+- **Multi-Account Key Pool & Fallbacks:** Comma-separated key rotation (`KeyPool`) with automatic `429` cooldowns and cross-provider fallbacks across Groq, Gemini, Sarvam, ElevenLabs, and `edge-tts`.
 
-## Local Development (No Docker)
+## Prerequisites
 
-1. Copy `.env.example` to `.env` (already synced and Neon-linked via `.neon`).
-2. Start both backend (`:8000`) and frontend (`:5173`):
-   ```bash
-   ./start.sh
-   ```
-3. Open `http://localhost:5173`.
+- Python `3.12+` and [`uv`](https://docs.astral.sh/uv/)
+- Node.js `20+` and `npm`
+- Neon Postgres database with `pgvector` (linked via `.neon`)
 
-## Tests & Linting
+## Environment Variables
+
+Copy `.env.example` to `.env` at the repo root and configure:
+
+| Variable | Purpose | Required |
+| :--- | :--- | :--- |
+| `GROQ_API_KEYS` | Comma-separated Groq keys (primary LLM & Whisper STT) | Yes |
+| `GEMINI_API_KEYS` | Comma-separated Google AI Studio keys (fallback LLM/STT & primary 384-dim embeddings) | Yes |
+| `DATABASE_URL` | Neon pooled Postgres URL (`AsyncConnectionPool` & `AsyncPostgresSaver`) | Yes (for persistence) |
+| `DATABASE_URL_UNPOOLED` | Neon direct Postgres URL for `schema.sql` / `pgvector` DDL | Recommended |
+| `DIRECT_DATABASE_URL` | Optional alias if `DATABASE_URL_UNPOOLED` is unset | Optional |
+| `SARVAM_API_KEYS` | Comma-separated Sarvam AI keys (Indic STT & Bulbul TTS) | Optional |
+| `ELEVENLABS_API_KEYS` | Comma-separated ElevenLabs keys (opt-in TTS) | Optional |
+| `HF_TOKENS` | Comma-separated Hugging Face tokens (fallback embeddings) | Optional |
+| `DEFAULT_TTS_PROVIDER` | TTS preference (`edge-tts`, `bulbul`/`sarvam`, or `elevenlabs`; always falls back to `edge-tts`) | Optional |
+| `OBSERVABILITY_PROVIDER` | `langsmith` or `langfuse` | Optional |
+| `LANGCHAIN_TRACING_V2`, `LANGCHAIN_API_KEY`, `LANGCHAIN_PROJECT` | LangSmith tracing config | Optional |
+| `LANGFUSE_SECRET_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_BASE_URL` | Langfuse tracing config | Optional |
+| `GROQ_FAST_MODEL`, `GROQ_REASONING_MODEL`, `GEMINI_MODEL` | Override default model IDs (`openai/gpt-oss-20b`, `openai/gpt-oss-120b`, `gemini-flash-latest`) | Optional |
+| `CORS_ORIGINS` | Comma-separated allowed frontend origins (e.g. `https://whatelse-0tc.pages.dev,http://localhost:5173`) | Yes in prod |
+| `VITE_API_BASE_URL` | (`frontend/`) Deployed backend URL; leave blank locally for Vite `/api` proxy | Yes in prod |
+
+## Local Development
+
+```bash
+# Install dependencies once
+cd backend && uv sync
+cd ../frontend && npm install
+
+# Start both FastAPI (:8000) and Vite (:5173)
+cd .. && ./start.sh
+```
+
+Open `http://localhost:5173`.
+
+## Verification
 
 ```bash
 cd backend && uv run ruff check src tests && uv run pytest -v
-cd frontend && npx tsc --noEmit && npm run build
+cd frontend && npx tsc --noEmit --noUnusedLocals --noUnusedParameters && npm run build
 ```
 
 ## Free-Tier Deployment ($0/month, No Docker)
 
-### 1. Push Monorepo to GitHub
-If `backend/.git` was created by `uv init`, remove it before initializing git at the repo root so both `backend/` and `frontend/` push cleanly to one repository:
-```bash
-rm -rf backend/.git
-git init && git add . && git commit -m "Initial WhatElse release"
-git remote add origin https://github.com/avinashkempi/WhatElse.git
-git push -u origin main
-```
-
-### 2. Backend on Render (Free Native Python Web Service)
-- Create a **Web Service** (or Blueprint via `render.yaml`) pointing to your repo with:
-  - **Root Directory:** `backend`
-  - **Runtime:** Python 3 (`PYTHON_VERSION=3.12.15`)
-  - **Build Command:** `pip install uv && uv sync --frozen`
-  - **Start Command:** `uv run uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
-  - **Health Check Path:** `/api/health`
-- Add your `.env` secrets (`GROQ_API_KEYS`, `GEMINI_API_KEYS`, `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `LANGCHAIN_API_KEY`, etc.) and set `CORS_ORIGINS` to your Cloudflare Pages URL (e.g. `https://whatelse.pages.dev`).
-
-### 3. Frontend on Cloudflare Pages (Free)
-- Connect the same GitHub repo in **Cloudflare Pages**:
-  - **Root directory:** `frontend`
-  - **Build command:** `npm run build`
-  - **Build output directory:** `dist`
-  - **Environment variable:** `VITE_API_BASE_URL=https://<your-render-service>.onrender.com`
+- **Backend (Render):** Use [`render.yaml`](render.yaml) (`rootDir: backend`, `pip install uv && uv sync --frozen`, `uv run uvicorn backend.main:app --host 0.0.0.0 --port $PORT`, health check `/api/health`).
+- **Frontend (Cloudflare Pages):** Root directory `frontend`, build command `npm run build`, output `dist`, env var `VITE_API_BASE_URL=https://<your-render-service>.onrender.com`. SPA fallback is configured in [`frontend/public/_redirects`](frontend/public/_redirects).

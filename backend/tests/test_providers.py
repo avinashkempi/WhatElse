@@ -1,4 +1,4 @@
-"""Phase 2 tests for KeyPool rotation, ProviderRouter fallbacks, and speech endpoints."""
+"""Tests for KeyPool rotation, ProviderRouter fallbacks, and speech endpoints."""
 
 import base64
 

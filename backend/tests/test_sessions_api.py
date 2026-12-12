@@ -1,4 +1,4 @@
-"""Phase 4 tests for /api/use-cases, /api/sessions, SSE stream/resume, and switch-use-case."""
+"""Tests for /api/use-cases, /api/sessions, SSE stream/resume, and switch-use-case."""
 
 import json
 from typing import Any

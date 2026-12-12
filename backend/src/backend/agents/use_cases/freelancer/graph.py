@@ -1,8 +1,9 @@
-"""LangGraph subgraph for the 3-agent Freelancer workflow with interrupt/resume."""
+"""LangGraph subgraph for the 3-agent Freelancer workflow with smart interrupt/resume."""
 
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -21,6 +22,7 @@ from backend.agents.use_cases.freelancer.schemas import (
     StrategistOutput,
 )
 from backend.agents.use_cases.freelancer.tools import (
+    compute_freelancer_risk_metrics,
     index_completed_brief,
     lookup_similar_briefs,
     score_scope_completeness,
@@ -36,6 +38,7 @@ class FreelancerState(BaseAgentState, total=False):
     audit_report: dict[str, Any]
     past_briefs: list[dict[str, Any]]
     missing_pillars: list[str]
+    risk_metrics: dict[str, Any]
     skip_clarification: bool
 
 
@@ -46,6 +49,7 @@ def build_freelancer_subgraph(
     """Compile the 3-agent Freelancer subgraph (Extractor -> Auditor -> Gate -> Strategist)."""
 
     async def extractor_agent(state: FreelancerState) -> dict[str, Any]:
+        t0 = time.monotonic()
         full_text = combined_transcript(state)
         res = await router.invoke_llm(
             [
@@ -57,23 +61,36 @@ def build_freelancer_subgraph(
             temperature=0.1,
         )
         extracted: ExtractedScope = res.output
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
         return {
             "extracted_scope": extracted.model_dump(),
             "agent_events": [
                 make_agent_event(
                     "freelancer_extractor",
                     "Extracting Requirements",
+                    role="Requirement Extractor",
                     provider=res.provider,
                     model=res.model,
+                    duration_ms=elapsed_ms,
+                    tools_used=["structured_schema:ExtractedScope"],
+                    summary=extracted.client_summary,
+                    details={
+                        "deliverables": extracted.deliverables,
+                        "timeline": extracted.timeline,
+                        "budget": extracted.budget,
+                        "explicit_quotes": extracted.explicit_quotes[:4],
+                    },
                     deliverables_count=len(extracted.deliverables),
                 )
             ],
         }
 
     async def gap_auditor_agent(state: FreelancerState) -> dict[str, Any]:
+        t0 = time.monotonic()
         full_text = combined_transcript(state)
         extracted = ExtractedScope.model_validate(state.get("extracted_scope") or {})
         score, missing_pillars = score_scope_completeness(extracted)
+        risk_metrics = compute_freelancer_risk_metrics(extracted)
 
         past_briefs = await lookup_similar_briefs(
             router,
@@ -91,7 +108,8 @@ def build_freelancer_subgraph(
             f"RAW TRANSCRIPT:\n{full_text}\n\n"
             f"AGENT 1 EXTRACTION:\n{json.dumps(extracted.model_dump(), indent=2)}\n\n"
             f"COMPLETENESS SCORE: {score}/100\n"
-            f"MISSING MANDATORY PILLARS: {missing_pillars}\n\n"
+            f"MISSING MANDATORY PILLARS: {missing_pillars}\n"
+            f"RISK METRICS: {json.dumps(risk_metrics)}\n\n"
             f"SIMILAR PAST BRIEFS FROM MEMORY:\n{past_context}"
         )
         res = await router.invoke_llm(
@@ -106,11 +124,17 @@ def build_freelancer_subgraph(
         audit: AuditReport = res.output
         gaps_dicts = [g.model_dump() for g in audit.gaps]
         questions = [g.question for g in audit.gaps[:4]]
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+
+        tools = ["score_scope_completeness", "compute_freelancer_risk_metrics"]
+        if past_briefs:
+            tools.append("pgvector_past_briefs")
 
         return {
             "audit_report": audit.model_dump(),
             "past_briefs": past_briefs,
             "missing_pillars": missing_pillars,
+            "risk_metrics": risk_metrics,
             "completeness_score": score,
             "missing_gaps": gaps_dicts,
             "clarifying_questions": questions,
@@ -118,8 +142,23 @@ def build_freelancer_subgraph(
                 make_agent_event(
                     "freelancer_gap_auditor",
                     "Auditing Gaps & Risks",
+                    role="Gap & Risk Critic",
                     provider=res.provider,
                     model=res.model,
+                    duration_ms=elapsed_ms,
+                    tools_used=tools,
+                    summary=(
+                        f"Readiness {score}% · {len(gaps_dicts)} gaps · "
+                        f"Scope-creep risk: {risk_metrics['scope_creep_risk']}"
+                    ),
+                    details={
+                        "completeness_score": score,
+                        "missing_pillars": missing_pillars,
+                        "risk_metrics": risk_metrics,
+                        "hallucinations_removed": audit.hallucinations_removed,
+                        "missed_constraints": audit.missed_constraints,
+                        "past_matches": len(past_briefs),
+                    },
                     completeness_score=score,
                     gaps_found=len(gaps_dicts),
                     past_matches=len(past_briefs),
@@ -129,18 +168,29 @@ def build_freelancer_subgraph(
 
     async def clarify_gate(state: FreelancerState) -> dict[str, Any]:
         score = state.get("completeness_score", 0)
+        missing_pillars = state.get("missing_pillars") or []
         questions = state.get("clarifying_questions") or []
         existing_answers = list(state.get("follow_up_answers") or [])
         already_skipped = bool(state.get("skip_clarification"))
+        is_refine = bool(state.get("is_refine"))
 
-        # Pause once for user clarification when critical fields are missing.
-        if score < 70 and questions and not existing_answers and not already_skipped:
+        # Smart interrupt: pause once only when critically underspecified (< 55 and 2+ pillars missing)
+        # and never interrupt during multi-turn refine updates.
+        should_interrupt = (
+            score < 55
+            and len(missing_pillars) >= 2
+            and bool(questions)
+            and not existing_answers
+            and not already_skipped
+            and not is_refine
+        )
+        if should_interrupt:
             resume_payload = interrupt(
                 {
                     "type": "clarification_needed",
                     "use_case_id": "freelancer",
                     "completeness_score": score,
-                    "missing_pillars": state.get("missing_pillars") or [],
+                    "missing_pillars": missing_pillars,
                     "questions": questions,
                     "gaps": state.get("missing_gaps") or [],
                 }
@@ -158,6 +208,7 @@ def build_freelancer_subgraph(
                         make_agent_event(
                             "clarify_gate",
                             "Proceeding Without Extra Clarifications",
+                            role="Human-in-the-Loop Gate",
                         )
                     ],
                 }
@@ -168,6 +219,8 @@ def build_freelancer_subgraph(
                     make_agent_event(
                         "clarify_gate",
                         "Received Follow-Up Clarification",
+                        role="Human-in-the-Loop Gate",
+                        summary=answer_text[:140],
                     )
                 ],
             }
@@ -175,7 +228,6 @@ def build_freelancer_subgraph(
         return {}
 
     def route_after_gate(state: FreelancerState) -> str:
-        # Re-extract only if we just collected a fresh follow-up answer and haven't finalized yet.
         if (
             state.get("follow_up_answers")
             and not state.get("skip_clarification")
@@ -186,17 +238,20 @@ def build_freelancer_subgraph(
         return "strategist_agent"
 
     async def strategist_agent(state: FreelancerState) -> dict[str, Any]:
+        t0 = time.monotonic()
         extracted = state.get("extracted_scope") or {}
         audit = state.get("audit_report") or {}
         score = state.get("completeness_score", 0)
         missing_pillars = state.get("missing_pillars") or []
         past_briefs = state.get("past_briefs") or []
+        risk_metrics = state.get("risk_metrics") or {}
 
         strategist_input = (
             f"VERIFIED EXTRACTION:\n{json.dumps(extracted, indent=2)}\n\n"
             f"AUDIT REPORT:\n{json.dumps(audit, indent=2)}\n\n"
             f"COMPLETENESS SCORE: {score}/100\n"
-            f"MISSING PILLARS: {missing_pillars}"
+            f"MISSING PILLARS: {missing_pillars}\n"
+            f"RISK METRICS: {json.dumps(risk_metrics)}"
         )
         res = await router.invoke_llm(
             [
@@ -208,12 +263,14 @@ def build_freelancer_subgraph(
             temperature=0.2,
         )
         strategy: StrategistOutput = res.output
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
 
         final_output = {
             "use_case_id": "freelancer",
             "summary": strategy.scope_summary,
             "completeness_score": score,
             "missing_pillars": missing_pillars,
+            "risk_metrics": risk_metrics,
             "deliverables": audit.get("verified_deliverables") or extracted.get("deliverables") or [],
             "tech_constraints": extracted.get("tech_constraints") or [],
             "timeline": extracted.get("timeline"),
@@ -249,8 +306,16 @@ def build_freelancer_subgraph(
                 make_agent_event(
                     "freelancer_strategist",
                     "Drafting Scope & Client Follow-Up",
+                    role="Follow-Up Strategist",
                     provider=res.provider,
                     model=res.model,
+                    duration_ms=elapsed_ms,
+                    tools_used=["structured_schema:StrategistOutput", "pgvector_index"],
+                    summary=strategy.scope_summary[:180],
+                    details={
+                        "questions_count": len(strategy.prioritized_questions),
+                        "email_subject": strategy.email_subject,
+                    },
                 )
             ],
         }

@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 
+from backend.agents.memory import index_session_memory, lookup_similar_sessions
 from backend.agents.state import BaseAgentState, combined_transcript, make_agent_event
 from backend.agents.use_cases.generic.prompts import (
     GENERIC_FACTS_PROMPT,
     GENERIC_GAP_FINDER_PROMPT,
 )
 from backend.agents.use_cases.generic.schemas import GenericFacts, GenericGapOutput
+from backend.agents.use_cases.generic.tools import score_generic_clarity
 from backend.core.providers import ProviderRouter
 from backend.db.repositories import SessionRepository
 
@@ -29,9 +32,9 @@ def build_generic_subgraph(
     repo: SessionRepository | None = None,
 ):
     """Compile the 2-agent Generic Universal Gap Finder subgraph."""
-    del repo  # Unused in generic fallback; kept for uniform UseCaseSpec builder signature.
 
     async def fact_extractor_agent(state: GenericState) -> dict[str, Any]:
+        t0 = time.monotonic()
         full_text = combined_transcript(state)
         res = await router.invoke_llm(
             [
@@ -43,29 +46,59 @@ def build_generic_subgraph(
             temperature=0.2,
         )
         facts: GenericFacts = res.output
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
         return {
             "generic_facts": facts.model_dump(),
             "agent_events": [
                 make_agent_event(
                     "generic_fact_extractor",
                     "Extracting Key Facts",
+                    role="Intent & Fact Extractor",
                     provider=res.provider,
                     model=res.model,
+                    duration_ms=elapsed_ms,
+                    tools_used=["structured_schema:GenericFacts"],
+                    summary=f"{facts.detected_category}: {facts.summary}",
+                    details={
+                        "intent": facts.intent,
+                        "key_facts": facts.key_facts,
+                        "assumptions_detected": facts.assumptions_detected,
+                    },
                     category=facts.detected_category,
                 )
             ],
         }
 
     async def gap_finder_agent(state: GenericState) -> dict[str, Any]:
+        t0 = time.monotonic()
         full_text = combined_transcript(state)
-        facts = state.get("generic_facts") or {}
+        facts_dict = state.get("generic_facts") or {}
+        facts = GenericFacts.model_validate(facts_dict)
+        det_score, missing_pillars, signal_checks = score_generic_clarity(facts, full_text)
+
+        past_notes = await lookup_similar_sessions(
+            router,
+            repo,
+            use_case_id="generic",
+            query_text=full_text,
+            session_id=state.get("session_id", ""),
+        )
+        past_context = (
+            "\n".join(f"- {b.get('content', '')[:250]}" for b in past_notes)
+            if past_notes
+            else "None found."
+        )
+
         res = await router.invoke_llm(
             [
                 SystemMessage(content=GENERIC_GAP_FINDER_PROMPT),
                 HumanMessage(
                     content=(
                         f"RAW INPUT:\n{full_text}\n\n"
-                        f"EXTRACTED FACTS:\n{json.dumps(facts, indent=2)}"
+                        f"EXTRACTED FACTS:\n{json.dumps(facts_dict, indent=2)}\n\n"
+                        f"DETERMINISTIC 5W1H SCORE: {det_score}/100\n"
+                        f"MISSING SIGNALS: {missing_pillars}\n\n"
+                        f"SIMILAR PAST NOTES:\n{past_context}"
                     )
                 ),
             ],
@@ -74,24 +107,45 @@ def build_generic_subgraph(
             temperature=0.2,
         )
         gap_out: GenericGapOutput = res.output
+        # Blend deterministic clarity signal with LLM readiness for grounded scoring.
+        blended_score = round((det_score * 0.6) + (gap_out.readiness_score * 0.4))
         gaps_dicts = [g.model_dump() for g in gap_out.missing_information]
         questions = [g.question for g in gap_out.missing_information[:4]]
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
 
         structured = {
             "use_case_id": "generic",
-            "intent": facts.get("intent", ""),
-            "detected_category": facts.get("detected_category", "General"),
-            "summary": facts.get("summary", ""),
-            "key_facts": facts.get("key_facts", []),
-            "assumptions_detected": facts.get("assumptions_detected", []),
-            "completeness_score": gap_out.readiness_score,
+            "intent": facts.intent,
+            "detected_category": facts.detected_category,
+            "summary": facts.summary,
+            "key_facts": facts.key_facts,
+            "assumptions_detected": facts.assumptions_detected,
+            "completeness_score": blended_score,
+            "missing_pillars": missing_pillars,
+            "signal_checks": signal_checks,
+            "past_note_insights": [b.get("content", "")[:220] for b in past_notes],
             "gaps": gaps_dicts,
             "prioritized_questions": questions,
             "suggested_next_steps": gap_out.suggested_next_steps,
             "draft_action_message": gap_out.draft_action_message,
         }
+
+        session_id = state.get("session_id", "")
+        if session_id:
+            await index_session_memory(
+                router,
+                repo,
+                session_id=session_id,
+                use_case_id="generic",
+                summary_text=f"{facts.detected_category}: {facts.summary}",
+            )
+
+        tools = ["score_generic_clarity"]
+        if past_notes:
+            tools.append("pgvector_past_notes")
+
         return {
-            "completeness_score": gap_out.readiness_score,
+            "completeness_score": blended_score,
             "missing_gaps": gaps_dicts,
             "clarifying_questions": questions,
             "structured_output": structured,
@@ -99,9 +153,19 @@ def build_generic_subgraph(
                 make_agent_event(
                     "generic_gap_finder",
                     "Identifying Missing Details & Next Steps",
+                    role="Universal Gap Strategist",
                     provider=res.provider,
                     model=res.model,
-                    completeness_score=gap_out.readiness_score,
+                    duration_ms=elapsed_ms,
+                    tools_used=tools,
+                    summary=f"Clarity {blended_score}% · {len(gaps_dicts)} gaps found",
+                    details={
+                        "deterministic_score": det_score,
+                        "blended_score": blended_score,
+                        "missing_pillars": missing_pillars,
+                        "signal_checks": signal_checks,
+                    },
+                    completeness_score=blended_score,
                     gaps_found=len(gaps_dicts),
                 )
             ],

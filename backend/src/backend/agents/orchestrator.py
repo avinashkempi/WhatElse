@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -22,7 +23,7 @@ ROUTER_SYSTEM_PROMPT = """You are the WhatElse Orchestrator Router.
 Read the user's spoken transcript (and any active use case context) and pick the best registered use_case_id.
 
 Rules:
-- Only pick a specialized use case (e.g., 'freelancer') with confidence >= 0.75 if the transcript clearly fits that domain.
+- Only pick a specialized use case (e.g., 'freelancer', 'real_estate') with confidence >= threshold if the transcript clearly fits that domain.
 - If the transcript is ambiguous or belongs to another topic, choose 'generic'.
 - Return strictly structured JSON with use_case_id, confidence (0.0-1.0), and reasoning.
 """
@@ -39,8 +40,11 @@ def build_orchestrator_graph(
     active_registry = registry or build_default_registry()
 
     async def orchestrator_router(state: BaseAgentState) -> dict[str, Any]:
+        t0 = time.monotonic()
         override = (state.get("override_use_case") or "").strip()
         if override and active_registry.has(override):
+            spec = active_registry.get(override)
+            title = spec.title if spec else override
             return {
                 "route_use_case": override,
                 "route_confidence": 1.0,
@@ -49,7 +53,11 @@ def build_orchestrator_graph(
                 "agent_events": [
                     make_agent_event(
                         "orchestrator",
-                        f"Routing to {active_registry.get(override).title}",
+                        f"Routing to {title}",
+                        role="Orchestrator Router",
+                        duration_ms=0,
+                        tools_used=["manual_override"],
+                        summary=f"Manual override selected {title}.",
                         use_case_id=override,
                         confidence=1.0,
                         manual_override=True,
@@ -57,9 +65,31 @@ def build_orchestrator_graph(
                 ],
             }
 
+        prior_use_case = (state.get("active_use_case") or "").strip()
+        if state.get("is_refine") and prior_use_case and active_registry.has(prior_use_case):
+            spec = active_registry.get(prior_use_case)
+            title = spec.title if spec else prior_use_case
+            return {
+                "route_use_case": prior_use_case,
+                "route_confidence": 1.0,
+                "route_reasoning": f"Continuing active '{prior_use_case}' multi-turn session.",
+                "active_use_case": prior_use_case,
+                "agent_events": [
+                    make_agent_event(
+                        "orchestrator",
+                        f"Continuing {title}",
+                        role="Orchestrator Router",
+                        duration_ms=0,
+                        tools_used=["session_memory_lock"],
+                        summary=f"Re-running {title} with new follow-up context.",
+                        use_case_id=prior_use_case,
+                        confidence=1.0,
+                    )
+                ],
+            }
+
         catalog = active_registry.list_metadata()
         full_text = combined_transcript(state)
-        prior_use_case = state.get("active_use_case") or "none"
 
         res = await router.invoke_llm(
             [
@@ -67,7 +97,7 @@ def build_orchestrator_graph(
                 HumanMessage(
                     content=(
                         f"REGISTERED USE CASES:\n{json.dumps(catalog, indent=2)}\n\n"
-                        f"PRIOR ACTIVE USE CASE: {prior_use_case}\n\n"
+                        f"PRIOR ACTIVE USE CASE: {prior_use_case or 'none'}\n\n"
                         f"TRANSCRIPT:\n{full_text}"
                     )
                 ),
@@ -90,6 +120,8 @@ def build_orchestrator_graph(
 
         selected_spec = active_registry.get(selected)
         title = selected_spec.title if selected_spec else selected
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+
         return {
             "route_use_case": selected,
             "route_confidence": round(float(decision.confidence), 3),
@@ -99,8 +131,17 @@ def build_orchestrator_graph(
                 make_agent_event(
                     "orchestrator",
                     f"Routed to {title}",
+                    role="Orchestrator Router",
                     provider=res.provider,
                     model=res.model,
+                    duration_ms=elapsed_ms,
+                    tools_used=["structured_schema:RouteDecision"],
+                    summary=decision.reasoning,
+                    details={
+                        "candidate": decision.use_case_id,
+                        "selected": selected,
+                        "confidence": round(float(decision.confidence), 3),
+                    },
                     use_case_id=selected,
                     confidence=round(float(decision.confidence), 3),
                 )

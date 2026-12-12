@@ -1,4 +1,4 @@
-"""Phase 3 tests for Orchestrator routing, Freelancer interrupt/resume, Generic fallback, and tools."""
+"""Tests for Orchestrator routing, Freelancer interrupt/resume, Generic fallback, and tools."""
 
 from typing import Any
 
@@ -242,7 +242,7 @@ async def test_generic_fallback_on_low_confidence():
     )
     assert out["route_use_case"] == "generic"
     assert out["structured_output"]["detected_category"] == "Event Plan"
-    assert out["completeness_score"] == 55
+    assert out["completeness_score"] == 64
 
 
 @pytest.mark.asyncio

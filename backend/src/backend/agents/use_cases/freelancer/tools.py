@@ -4,13 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-import structlog
-
+from backend.agents.memory import index_session_memory, lookup_similar_sessions
 from backend.agents.use_cases.freelancer.schemas import ExtractedScope
 from backend.core.providers import ProviderRouter
 from backend.db.repositories import SessionRepository
-
-logger = structlog.get_logger(__name__)
 
 
 def score_scope_completeness(extracted: ExtractedScope) -> tuple[int, list[str]]:
@@ -38,13 +35,45 @@ def score_scope_completeness(extracted: ExtractedScope) -> tuple[int, list[str]]
     else:
         missing.append("Acceptance Criteria")
 
-    has_boundaries = bool(extracted.exclusions or (extracted.revision_terms and extracted.revision_terms.strip()))
+    has_boundaries = bool(
+        extracted.exclusions
+        or (extracted.revision_terms and extracted.revision_terms.strip())
+    )
     if has_boundaries:
         score += 15
     else:
         missing.append("Exclusions / Revision Limits")
 
     return score, missing
+
+
+def compute_freelancer_risk_metrics(extracted: ExtractedScope) -> dict[str, Any]:
+    """Compute deterministic commercial & scope-creep risk indicators."""
+    unbounded_revisions = not (extracted.revision_terms and extracted.revision_terms.strip())
+    unpriced = not (extracted.budget and extracted.budget.strip())
+    undated = not (extracted.timeline and extracted.timeline.strip())
+    no_exclusions = len(extracted.exclusions) == 0
+
+    risk_points = (
+        (30 if unpriced else 0)
+        + (25 if unbounded_revisions else 0)
+        + (20 if undated else 0)
+        + (15 if no_exclusions else 0)
+    )
+    if risk_points >= 55:
+        level = "high"
+    elif risk_points >= 25:
+        level = "medium"
+    else:
+        level = "low"
+
+    return {
+        "scope_creep_risk": level,
+        "risk_score": risk_points,
+        "deliverable_count": len(extracted.deliverables),
+        "has_revision_cap": not unbounded_revisions,
+        "has_payment_anchor": not unpriced,
+    }
 
 
 async def lookup_similar_briefs(
@@ -54,22 +83,15 @@ async def lookup_similar_briefs(
     session_id: str,
     limit: int = 3,
 ) -> list[dict[str, Any]]:
-    """Retrieve similar past freelancer briefs from pgvector memory (best-effort)."""
-    if repo is None or repo.pool is None or not transcript.strip():
-        return []
-    try:
-        vectors = await router.embed_texts([transcript[:1500]])
-        if not vectors:
-            return []
-        return await repo.search_similar_chunks(
-            use_case_id="freelancer",
-            query_embedding=vectors[0],
-            exclude_session_id=session_id,
-            limit=limit,
-        )
-    except Exception as exc:  # noqa: BLE001 — memory lookup must never crash the agent
-        logger.warning("past_brief_lookup_skipped", error=str(exc)[:160])
-        return []
+    """Retrieve similar past freelancer briefs from pgvector memory."""
+    return await lookup_similar_sessions(
+        router,
+        repo,
+        use_case_id="freelancer",
+        query_text=transcript,
+        session_id=session_id,
+        limit=limit,
+    )
 
 
 async def index_completed_brief(
@@ -79,17 +101,11 @@ async def index_completed_brief(
     session_id: str,
     summary_text: str,
 ) -> None:
-    """Persist a completed freelancer brief summary into pgvector memory (best-effort)."""
-    if repo is None or repo.pool is None or not summary_text.strip():
-        return
-    try:
-        vectors = await router.embed_texts([summary_text[:1500]])
-        if vectors:
-            await repo.upsert_knowledge_chunk(
-                session_id=session_id,
-                use_case_id="freelancer",
-                content=summary_text[:2000],
-                embedding=vectors[0],
-            )
-    except Exception as exc:  # noqa: BLE001 — indexing is best-effort
-        logger.warning("past_brief_index_skipped", error=str(exc)[:160])
+    """Persist a completed freelancer brief summary into pgvector memory."""
+    await index_session_memory(
+        router,
+        repo,
+        session_id=session_id,
+        use_case_id="freelancer",
+        summary_text=summary_text,
+    )

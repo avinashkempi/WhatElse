@@ -56,9 +56,10 @@ class UseCaseRegistry:
 
 
 def build_default_registry() -> UseCaseRegistry:
-    """Create the default registry with 'freelancer' and 'generic' use cases."""
+    """Create the default registry with 'freelancer', 'real_estate', and 'generic'."""
     from backend.agents.use_cases.freelancer.graph import build_freelancer_subgraph
     from backend.agents.use_cases.generic.graph import build_generic_subgraph
+    from backend.agents.use_cases.real_estate.graph import build_real_estate_subgraph
 
     registry = UseCaseRegistry()
     registry.register(
@@ -75,6 +76,22 @@ def build_default_registry() -> UseCaseRegistry:
             ],
             confidence_threshold=0.75,
             build_subgraph=build_freelancer_subgraph,
+        )
+    )
+    registry.register(
+        UseCaseSpec(
+            id="real_estate",
+            title="Real Estate Site Visit",
+            description=(
+                "Apartment, villa, plot, or commercial property site visits, rent or purchase "
+                "evaluations, broker pitches, RERA/OC/title checks, sq.ft pricing, and hidden fees."
+            ),
+            examples=[
+                "Visited a 3 BHK in Whitefield, 1450 sq ft asking 1.35 Cr, builder says possession in Dec.",
+                "Saw a 2 BHK rental in Indiranagar for 45k/month, 6 months deposit, parking extra.",
+            ],
+            confidence_threshold=0.72,
+            build_subgraph=build_real_estate_subgraph,
         )
     )
     registry.register(

@@ -8,9 +8,35 @@ from uuid import uuid4
 from pydantic import BaseModel, Field
 
 
-def make_agent_event(agent: str, label: str, **meta: Any) -> dict[str, Any]:
-    """Create a uniquely identified agent trace event for SSE & state logs."""
-    return {"event_id": uuid4().hex[:10], "agent": agent, "label": label, **meta}
+def make_agent_event(
+    agent: str,
+    label: str,
+    *,
+    role: str = "",
+    summary: str = "",
+    tools_used: list[str] | None = None,
+    duration_ms: int | None = None,
+    details: dict[str, Any] | None = None,
+    **meta: Any,
+) -> dict[str, Any]:
+    """Create a uniquely identified, inspectable agent trace event for SSE & UI."""
+    evt: dict[str, Any] = {
+        "event_id": uuid4().hex[:10],
+        "agent": agent,
+        "label": label,
+    }
+    if role:
+        evt["role"] = role
+    if summary:
+        evt["summary"] = summary
+    if tools_used:
+        evt["tools_used"] = tools_used
+    if duration_ms is not None:
+        evt["duration_ms"] = duration_ms
+    if details:
+        evt["details"] = details
+    evt.update(meta)
+    return evt
 
 
 def merge_agent_events(
@@ -34,7 +60,10 @@ class RouteDecision(BaseModel):
     """Structured routing output produced by the Orchestrator classifier."""
 
     use_case_id: str = Field(
-        description="Registered use_case_id that best matches the spoken input (e.g. 'freelancer' or 'generic')."
+        description=(
+            "Registered use_case_id that best matches the spoken input "
+            "(e.g. 'freelancer', 'real_estate', or 'generic')."
+        )
     )
     confidence: float = Field(
         ge=0.0,
@@ -55,6 +84,8 @@ class BaseAgentState(TypedDict, total=False):
     follow_up_answers: list[str]
     override_use_case: str | None
     active_use_case: str | None
+    is_refine: bool
+    prior_output: dict[str, Any]
 
     route_use_case: str
     route_confidence: float
@@ -68,10 +99,10 @@ class BaseAgentState(TypedDict, total=False):
 
 
 def combined_transcript(state: BaseAgentState) -> str:
-    """Combine original spoken transcript with any follow-up answers."""
+    """Combine original spoken transcript with accumulated follow-up turns."""
     base = (state.get("transcript") or "").strip()
     answers = [a.strip() for a in (state.get("follow_up_answers") or []) if a.strip()]
     if not answers:
         return base
     joined = "\n".join(f"- {ans}" for ans in answers)
-    return f"{base}\n\nFollow-up clarifications from user:\n{joined}"
+    return f"{base}\n\nFollow-up updates & clarifications from user:\n{joined}"

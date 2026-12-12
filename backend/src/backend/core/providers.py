@@ -162,7 +162,7 @@ async def execute_with_pool[T](
         key = await pool.acquire()
         try:
             result = await operation(key)
-        except Exception as exc:  # noqa: BLE001 — classifies arbitrary SDK/HTTP failures
+        except Exception as exc:  # classifies arbitrary SDK/HTTP failures
             last_exc = exc
             status = _extract_status_code(exc)
             msg = str(exc)
@@ -173,7 +173,9 @@ async def execute_with_pool[T](
                     status=status,
                     error=msg[:160],
                 )
-                raise ProviderExhaustedError(pool.provider, f"model unavailable: {msg[:160]}")
+                raise ProviderExhaustedError(
+                    pool.provider, f"model unavailable: {msg[:160]}"
+                ) from exc
             if _is_permanent_auth_or_quota_error(status, msg):
                 await pool.mark_exhausted(key, reason=msg[:160])
             elif status == 429 or "rate" in msg.lower() or "resource_exhausted" in msg.lower():

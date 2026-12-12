@@ -1,4 +1,4 @@
-"""Phase 1 verification tests for configuration, schema, and health endpoint."""
+"""Tests for application configuration, database URL parsing, and health endpoint."""
 
 from fastapi.testclient import TestClient
 

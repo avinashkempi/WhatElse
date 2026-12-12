@@ -40,6 +40,12 @@ class ResumeSessionRequest(BaseModel):
     answer: str = Field(default="skip", max_length=10000)
 
 
+class RefineSessionRequest(BaseModel):
+    """Payload for multi-turn follow-up refinement on an existing session."""
+
+    follow_up: str = Field(..., min_length=1, max_length=10000)
+
+
 class SwitchUseCaseRequest(BaseModel):
     """Payload for POST /api/sessions/{id}/switch-use-case."""
 
@@ -86,6 +92,18 @@ async def _save_session_record(
     return updated
 
 
+async def _update_thread_id(request: Request, session_id: str, new_thread_id: str) -> None:
+    repo: SessionRepository = request.app.state.repo
+    if repo.pool is not None:
+        async with repo.pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(
+                "UPDATE sessions SET thread_id = %s, updated_at = now() WHERE id = %s",
+                (new_thread_id, session_id),
+            )
+    else:
+        _get_memory_store(request)[session_id].thread_id = new_thread_id
+
+
 def _extract_node_updates(chunk: Any) -> list[tuple[str, dict[str, Any]]]:
     """Normalize LangGraph stream_mode='updates' (with subgraphs=True) chunks."""
     if isinstance(chunk, tuple) and len(chunk) == 2:
@@ -107,6 +125,7 @@ async def _stream_graph_execution(
     graph_input: Any,
     *,
     thread_id: str,
+    follow_ups: list[str] | None = None,
 ) -> Any:
     """Async generator yielding SSE events from a LangGraph orchestrator run."""
     graph = request.app.state.graph
@@ -116,7 +135,9 @@ async def _stream_graph_execution(
     latest_conf = session.confidence
     latest_score = session.completeness_score
     latest_gaps = session.missing_gaps
-    latest_output = session.structured_output
+    latest_output = dict(session.structured_output or {})
+    existing_follow_ups = list(follow_ups if follow_ups is not None else latest_output.get("_follow_ups", []))
+    collected_trace: list[dict[str, Any]] = []
     seen_event_ids: set[str] = set()
     interrupted_payload: dict[str, Any] | None = None
 
@@ -129,7 +150,11 @@ async def _stream_graph_execution(
         ):
             for node_name, node_out in _extract_node_updates(chunk):
                 if node_name == "__interrupt__":
-                    raw_intr = node_out[0] if isinstance(node_out, (list, tuple)) and node_out else node_out
+                    raw_intr = (
+                        node_out[0]
+                        if isinstance(node_out, (list, tuple)) and node_out
+                        else node_out
+                    )
                     val = getattr(raw_intr, "value", raw_intr)
                     if isinstance(val, dict):
                         interrupted_payload = val
@@ -158,14 +183,20 @@ async def _stream_graph_execution(
                         continue
                     if eid:
                         seen_event_ids.add(eid)
+                    collected_trace.append(evt)
                     yield _sse_event("agent_step", evt)
 
                 if "completeness_score" in node_out:
                     latest_score = int(node_out["completeness_score"])
                 if "missing_gaps" in node_out:
                     latest_gaps = list(node_out["missing_gaps"])
+                if node_out.get("follow_up_answers"):
+                    existing_follow_ups = list(node_out["follow_up_answers"])
                 if node_out.get("structured_output"):
                     latest_output = dict(node_out["structured_output"])
+
+        latest_output["_agent_trace"] = collected_trace
+        latest_output["_follow_ups"] = existing_follow_ups
 
         if interrupted_payload is not None:
             saved = await _save_session_record(
@@ -175,6 +206,7 @@ async def _stream_graph_execution(
                 confidence=latest_conf,
                 completeness_score=latest_score,
                 missing_gaps=latest_gaps,
+                structured_output=latest_output,
                 status="awaiting_input",
             )
             yield _sse_event(
@@ -186,7 +218,6 @@ async def _stream_graph_execution(
             )
             return
 
-        # Fetch merged final state from checkpointer when available for completeness
         saved = await _save_session_record(
             request,
             session.id,
@@ -198,7 +229,7 @@ async def _stream_graph_execution(
             status="completed",
         )
         yield _sse_event("complete", {"session": saved.model_dump(mode="json")})
-    except Exception as exc:
+    except Exception as exc:  # surface structured SSE error instead of hanging stream
         logger.exception("agent_stream_failed", session_id=session.id, error=str(exc))
         yield _sse_event("error", {"detail": str(exc)})
 
@@ -311,6 +342,41 @@ async def resume_session(
     )
 
 
+@router.post("/sessions/{session_id}/refine")
+async def refine_session(
+    request: Request,
+    session_id: str,
+    payload: RefineSessionRequest,
+) -> EventSourceResponse:
+    """Continue a session with a multi-turn voice/text follow-up using stored memory."""
+    session = await _load_session(request, session_id)
+    new_thread_id = f"thread-{session.id}-{uuid4().hex[:6]}"
+    await _update_thread_id(request, session.id, new_thread_id)
+    session = await _load_session(request, session_id)
+
+    prior_follow_ups = list((session.structured_output or {}).get("_follow_ups") or [])
+    updated_follow_ups = [*prior_follow_ups, payload.follow_up.strip()]
+
+    graph_input: dict[str, Any] = {
+        "session_id": session.id,
+        "thread_id": new_thread_id,
+        "transcript": session.transcript,
+        "follow_up_answers": updated_follow_ups,
+        "active_use_case": session.use_case_id,
+        "is_refine": True,
+        "prior_output": session.structured_output or {},
+    }
+    return EventSourceResponse(
+        _stream_graph_execution(
+            request,
+            session,
+            graph_input,
+            thread_id=new_thread_id,
+            follow_ups=updated_follow_ups,
+        )
+    )
+
+
 @router.post("/sessions/{session_id}/switch-use-case")
 async def switch_use_case(
     request: Request,
@@ -326,22 +392,23 @@ async def switch_use_case(
         )
     session = await _load_session(request, session_id)
     new_thread_id = f"thread-{session.id}-{uuid4().hex[:6]}"
-    if request.app.state.repo.pool is not None:
-        async with request.app.state.repo.pool.connection() as conn, conn.cursor() as cur:
-            await cur.execute(
-                "UPDATE sessions SET thread_id = %s, updated_at = now() WHERE id = %s",
-                (new_thread_id, session.id),
-            )
-    else:
-        _get_memory_store(request)[session.id].thread_id = new_thread_id
-
+    await _update_thread_id(request, session.id, new_thread_id)
     session = await _load_session(request, session_id)
+
+    prior_follow_ups = list((session.structured_output or {}).get("_follow_ups") or [])
     graph_input = {
         "session_id": session.id,
         "thread_id": new_thread_id,
         "transcript": session.transcript,
+        "follow_up_answers": prior_follow_ups,
         "override_use_case": payload.use_case_id,
     }
     return EventSourceResponse(
-        _stream_graph_execution(request, session, graph_input, thread_id=new_thread_id)
+        _stream_graph_execution(
+            request,
+            session,
+            graph_input,
+            thread_id=new_thread_id,
+            follow_ups=prior_follow_ups,
+        )
     )
