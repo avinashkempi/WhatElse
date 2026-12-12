@@ -54,6 +54,38 @@ class LLMResult:
     output: Any
     provider: str
     model: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cached_tokens: int = 0
+    total_tokens: int = 0
+
+
+def _extract_token_usage(raw_message: Any) -> tuple[int, int, int, int]:
+    """Extract (input_tokens, output_tokens, cached_tokens, total_tokens) from LangChain responses."""
+    if raw_message is None:
+        return 0, 0, 0, 0
+
+    usage = getattr(raw_message, "usage_metadata", None)
+    if isinstance(usage, dict):
+        inp = int(usage.get("input_tokens") or 0)
+        out = int(usage.get("output_tokens") or 0)
+        tot = int(usage.get("total_tokens") or (inp + out))
+        details = usage.get("input_token_details") or {}
+        cached = int(details.get("cache_read") or 0) if isinstance(details, dict) else 0
+        return inp, out, cached, tot
+
+    resp_meta = getattr(raw_message, "response_metadata", None)
+    if isinstance(resp_meta, dict):
+        token_usage = resp_meta.get("token_usage") or resp_meta.get("usage")
+        if isinstance(token_usage, dict):
+            inp = int(token_usage.get("prompt_tokens") or token_usage.get("input_tokens") or 0)
+            out = int(token_usage.get("completion_tokens") or token_usage.get("output_tokens") or 0)
+            tot = int(token_usage.get("total_tokens") or (inp + out))
+            details = token_usage.get("prompt_tokens_details") or {}
+            cached = int(details.get("cached_tokens") or 0) if isinstance(details, dict) else 0
+            return inp, out, cached, tot
+
+    return 0, 0, 0, 0
 
 
 @dataclass
@@ -235,6 +267,11 @@ class ProviderRouter:
 
         callbacks = build_langchain_callbacks(self.settings)
         config = {"callbacks": callbacks} if callbacks else None
+        max_tokens = (
+            self.settings.llm_fast_max_tokens
+            if tier == "fast"
+            else self.settings.llm_reasoning_max_tokens
+        )
         errors: list[str] = []
 
         for provider_name, model_name in chain:
@@ -243,35 +280,92 @@ class ProviderRouter:
                 continue
 
             async def _call(api_key: str, prov: str = provider_name, mod: str = model_name) -> Any:
-                llm = self._build_chat_model(prov, mod, api_key, temperature)
+                try:
+                    llm = self._build_chat_model(
+                        prov, mod, api_key, temperature, max_tokens=max_tokens
+                    )
+                except TypeError:
+                    # Preserve compatibility with 4-argument test monkeypatches.
+                    llm = self._build_chat_model(prov, mod, api_key, temperature)
                 if structured_schema is not None:
                     if prov == "groq":
                         runnable = llm.with_structured_output(
-                            structured_schema, method="json_schema"
+                            structured_schema, method="json_schema", include_raw=True
                         )
                     else:
-                        runnable = llm.with_structured_output(structured_schema)
+                        runnable = llm.with_structured_output(structured_schema, include_raw=True)
                 else:
                     runnable = llm
                 return await runnable.ainvoke(messages, config=config)
 
             try:
-                output = await execute_with_pool(pool, _call)
-                return LLMResult(output=output, provider=provider_name, model=model_name)
+                raw_result = await execute_with_pool(pool, _call)
+                if (
+                    structured_schema is not None
+                    and isinstance(raw_result, dict)
+                    and "parsed" in raw_result
+                ):
+                    if raw_result.get("parsing_error") is not None and raw_result.get("parsed") is None:
+                        raise ValueError(
+                            f"Structured output parsing failed: {raw_result['parsing_error']}"
+                        )
+                    output = raw_result["parsed"]
+                    inp, out, cached, tot = _extract_token_usage(raw_result.get("raw"))
+                else:
+                    output = raw_result
+                    inp, out, cached, tot = _extract_token_usage(raw_result)
+
+                if tot > 0:
+                    logger.info(
+                        "llm_token_usage",
+                        provider=provider_name,
+                        model=model_name,
+                        tier=tier,
+                        input_tokens=inp,
+                        output_tokens=out,
+                        cached_tokens=cached,
+                        total_tokens=tot,
+                    )
+                return LLMResult(
+                    output=output,
+                    provider=provider_name,
+                    model=model_name,
+                    input_tokens=inp,
+                    output_tokens=out,
+                    cached_tokens=cached,
+                    total_tokens=tot,
+                )
             except ProviderExhaustedError as exc:
                 errors.append(str(exc))
 
         raise RuntimeError(f"All LLM providers failed: {'; '.join(errors) or 'no keys configured'}")
 
     def _build_chat_model(
-        self, provider: str, model: str, api_key: str, temperature: float
+        self,
+        provider: str,
+        model: str,
+        api_key: str,
+        temperature: float,
+        max_tokens: int | None = None,
     ) -> BaseChatModel:
         if provider == "groq":
-            return ChatGroq(api_key=api_key, model=model, temperature=temperature)
+            kwargs: dict[str, Any] = {
+                "api_key": api_key,
+                "model": model,
+                "temperature": temperature,
+            }
+            if max_tokens is not None:
+                kwargs["max_tokens"] = max_tokens
+            return ChatGroq(**kwargs)
         if provider == "gemini":
-            return ChatGoogleGenerativeAI(
-                google_api_key=api_key, model=model, temperature=temperature
-            )
+            kwargs = {
+                "google_api_key": api_key,
+                "model": model,
+                "temperature": temperature,
+            }
+            if max_tokens is not None:
+                kwargs["max_output_tokens"] = max_tokens
+            return ChatGoogleGenerativeAI(**kwargs)
         raise ValueError(f"Unsupported chat provider: {provider}")
 
     async def transcribe(

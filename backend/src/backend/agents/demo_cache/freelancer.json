@@ -1,0 +1,139 @@
+{
+  "sample_id": "freelancer",
+  "transcript": "Just got off a call with a D2C skincare founder. They want a Shopify storefront redesign with custom quiz flow and Razorpay checkout. Need it live before Diwali, budget around 90k INR, didn't lock revision limits yet.",
+  "use_case_id": "freelancer",
+  "confidence": 0.96,
+  "completeness_score": 70,
+  "tokens_used": 2850,
+  "missing_gaps": [
+    {
+      "field": "Exclusions / Revision Limits",
+      "question": "How many rounds of design and quiz-flow revisions are included in the 90k INR fee?",
+      "severity": "critical",
+      "why_it_matters": "Uncapped revisions before a hard Diwali launch date quickly erode fixed-price project margins."
+    },
+    {
+      "field": "Acceptance Criteria",
+      "question": "What sign-off criteria and quiz recommendation logic define launch readiness?",
+      "severity": "critical",
+      "why_it_matters": "Clear acceptance rules prevent subjective last-minute changes right before Diwali."
+    },
+    {
+      "field": "Payment Milestones & Third-Party Costs",
+      "question": "Is the 90k INR split into advance/delivery milestones, and who pays for Shopify apps and Razorpay fees?",
+      "severity": "recommended",
+      "why_it_matters": "Clarifies cashflow and avoids absorbing recurring Shopify app subscriptions."
+    }
+  ],
+  "agent_steps": [
+    {
+      "event_id": "demo-fl-route",
+      "stage": "route",
+      "title": "Understanding your note",
+      "summary": "Matched your note to the most helpful structure."
+    },
+    {
+      "event_id": "demo-fl-extract",
+      "stage": "extract",
+      "title": "Capturing project details",
+      "summary": "D2C skincare founder wants a Shopify storefront redesign with a custom quiz flow and Razorpay checkout before Diwali (~90k INR).",
+      "highlights": [
+        "3 deliverables noted"
+      ]
+    },
+    {
+      "event_id": "demo-fl-audit",
+      "stage": "audit",
+      "title": "Checking for missing details",
+      "summary": "Reviewed what you shared and highlighted a few missing pieces.",
+      "highlights": [
+        "3 details to confirm"
+      ]
+    },
+    {
+      "event_id": "demo-fl-draft",
+      "stage": "draft",
+      "title": "Preparing summary & drafts",
+      "summary": "Your structured overview and follow-up messages are ready."
+    }
+  ],
+  "structured_output": {
+    "use_case_id": "freelancer",
+    "summary": "Shopify storefront redesign for a D2C skincare brand, including a custom skin-quiz flow and Razorpay checkout integration, targeting a pre-Diwali launch within an ~90k INR budget. Revision limits, payment milestones, and launch acceptance criteria remain open.",
+    "completeness_score": 70,
+    "missing_pillars": [
+      "Acceptance Criteria",
+      "Exclusions / Revision Limits"
+    ],
+    "risk_metrics": {
+      "scope_creep_risk": "medium",
+      "risk_score": 40,
+      "deliverable_count": 3,
+      "has_revision_cap": false,
+      "has_payment_anchor": true
+    },
+    "deliverables": [
+      "Shopify storefront redesign",
+      "Custom skincare quiz flow",
+      "Razorpay checkout integration"
+    ],
+    "tech_constraints": [
+      "Shopify platform",
+      "Razorpay payment gateway"
+    ],
+    "timeline": "Before Diwali",
+    "budget": "~90k INR",
+    "revision_terms": null,
+    "exclusions": [],
+    "acceptance_criteria": [],
+    "hallucinations_removed": [],
+    "missed_constraints": [
+      "Hard seasonal launch window (pre-Diwali) creates tight QA buffer",
+      "Shopify app/plugin license ownership not specified"
+    ],
+    "gaps": [
+      {
+        "field": "Exclusions / Revision Limits",
+        "question": "How many rounds of design and quiz-flow revisions are included in the 90k INR fee?",
+        "severity": "critical",
+        "why_it_matters": "Uncapped revisions before a hard Diwali launch date quickly erode fixed-price project margins."
+      },
+      {
+        "field": "Acceptance Criteria",
+        "question": "What sign-off criteria and quiz recommendation logic define launch readiness?",
+        "severity": "critical",
+        "why_it_matters": "Clear acceptance rules prevent subjective last-minute changes right before Diwali."
+      },
+      {
+        "field": "Payment Milestones & Third-Party Costs",
+        "question": "Is the 90k INR split into advance/delivery milestones, and who pays for Shopify apps and Razorpay fees?",
+        "severity": "recommended",
+        "why_it_matters": "Clarifies cashflow and avoids absorbing recurring Shopify app subscriptions."
+      }
+    ],
+    "risk_flags": [
+      {
+        "title": "Uncapped revisions against hard festival deadline",
+        "severity": "high",
+        "reason": "Revision limits were explicitly left unlocked while targeting a pre-Diwali go-live.",
+        "transcript_evidence": "didn't lock revision limits yet"
+      },
+      {
+        "title": "Unpriced Shopify app & quiz logic complexity",
+        "severity": "medium",
+        "reason": "Custom quiz branching and third-party app fees can expand scope beyond 90k INR.",
+        "transcript_evidence": "custom quiz flow"
+      }
+    ],
+    "past_brief_insights": [],
+    "prioritized_questions": [
+      "Can we lock 2 rounds of structured design/quiz revisions inside the 90k INR scope?",
+      "What payment milestones work best (e.g., 40% kickoff, 30% staging, 30% launch)?",
+      "Will product copy, brand photography, and Shopify app subscriptions be provided on your end?",
+      "What exact quiz-to-SKU recommendation logic and sign-off checks do we need for launch?"
+    ],
+    "whatsapp_follow_up": "Hi! Great speaking with you about the Shopify storefront redesign. Quick recap of what we covered:\n• Scope: Storefront redesign, custom skincare quiz flow & Razorpay checkout\n• Target: Live before Diwali | Budget: ~90k INR\n\nBefore I send the formal proposal, could you confirm:\n1. Are 2 rounds of revisions good for design & quiz feedback?\n2. Will Shopify app fees & product assets be handled from your side?\n3. Does a 40% / 30% / 30% milestone split work?",
+    "email_subject": "Shopify Redesign & Quiz Flow — Scope Recap & Open Questions",
+    "email_follow_up": "Hi,\n\nThanks for the call earlier! Here is a quick summary of the scope we discussed:\n\n- Deliverables: Shopify storefront redesign, custom skincare quiz flow, and Razorpay checkout integration\n- Target Launch: Before Diwali\n- Estimated Budget: ~90,000 INR\n\nTo lock the timeline and kick off smoothly, please confirm a few open items:\n1. Revision limits (I recommend 2 structured rounds per milestone).\n2. Payment schedule (e.g., 40% advance, 30% staging review, 30% go-live).\n3. Ownership of paid Shopify apps, domain/Razorpay KYC, and product imagery/copy.\n4. Key acceptance criteria for the quiz recommendations and mobile checkout.\n\nOnce confirmed, I will share the milestone calendar so we hit your pre-Diwali launch comfortably.\n\nBest regards,"
+  }
+}

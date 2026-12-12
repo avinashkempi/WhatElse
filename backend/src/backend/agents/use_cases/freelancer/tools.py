@@ -81,7 +81,7 @@ async def lookup_similar_briefs(
     repo: SessionRepository | None,
     transcript: str,
     session_id: str,
-    limit: int = 3,
+    limit: int = 2,
 ) -> list[dict[str, Any]]:
     """Retrieve similar past freelancer briefs from pgvector memory."""
     return await lookup_similar_sessions(

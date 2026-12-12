@@ -31,3 +31,17 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_use_case
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_embedding
     ON knowledge_chunks USING hnsw (embedding vector_cosine_ops);
+
+CREATE TABLE IF NOT EXISTS response_cache (
+    cache_key TEXT PRIMARY KEY,
+    use_case_id TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    payload JSONB NOT NULL,
+    hit_count INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_response_cache_expires_at
+    ON response_cache (expires_at);

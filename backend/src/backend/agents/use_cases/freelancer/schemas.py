@@ -10,48 +10,48 @@ from pydantic import BaseModel, Field
 class ExtractedScope(BaseModel):
     """Structured facts extracted strictly from the user's spoken brief."""
 
-    client_summary: str = Field(description="1-2 sentence overview of what the client wants.")
+    client_summary: str = Field(description="1-2 sentence client need overview.")
     deliverables: list[str] = Field(
         default_factory=list,
-        description="Explicit deliverables mentioned by the user.",
+        description="Explicitly stated deliverables.",
     )
     tech_constraints: list[str] = Field(
         default_factory=list,
-        description="Requested tech stack, platforms, integrations, or design constraints.",
+        description="Requested tech stack, platforms, or integrations.",
     )
     timeline: str | None = Field(
         default=None,
-        description="Mentioned deadline or duration, or null if not explicitly stated.",
+        description="Stated deadline/duration, or null.",
     )
     budget: str | None = Field(
         default=None,
-        description="Mentioned budget, price, or payment terms, or null if not stated.",
+        description="Stated budget, price, or payment terms, or null.",
     )
     revision_terms: str | None = Field(
         default=None,
-        description="Mentioned revision count or feedback rules, or null if not stated.",
+        description="Stated revision cap/feedback rules, or null.",
     )
     exclusions: list[str] = Field(
         default_factory=list,
-        description="Items explicitly stated as out of scope.",
+        description="Explicitly excluded items.",
     )
     acceptance_criteria: list[str] = Field(
         default_factory=list,
-        description="Explicit definition of done or handover criteria.",
+        description="Stated handover or sign-off criteria.",
     )
     explicit_quotes: list[str] = Field(
         default_factory=list,
-        description="Short verbatim phrases from the transcript grounding the extraction.",
+        description="Short verbatim phrases grounding key claims.",
     )
 
 
 class GapItem(BaseModel):
     """A missing requirement or ambiguity discovered during auditing."""
 
-    field: str = Field(description="Scope area (e.g. Budget, Revision Caps, Handover).")
-    question: str = Field(description="Concrete question to resolve this gap.")
+    field: str = Field(description="Scope area.")
+    question: str = Field(description="Question to resolve gap.")
     severity: Literal["critical", "recommended"] = Field(default="critical")
-    why_it_matters: str = Field(description="Why leaving this undefined causes scope creep or disputes.")
+    why_it_matters: str = Field(description="Scope-creep or dispute risk.")
 
 
 class RiskFlag(BaseModel):
@@ -62,7 +62,7 @@ class RiskFlag(BaseModel):
     reason: str
     transcript_evidence: str = Field(
         default="",
-        description="Phrase from the transcript (or 'Omitted from transcript').",
+        description="Transcript phrase or 'Omitted from transcript'.",
     )
 
 
@@ -71,15 +71,15 @@ class AuditReport(BaseModel):
 
     verified_deliverables: list[str] = Field(
         default_factory=list,
-        description="Deliverables confirmed present in the raw transcript.",
+        description="Deliverables confirmed in transcript.",
     )
     hallucinations_removed: list[str] = Field(
         default_factory=list,
-        description="Any items in the draft extraction not actually supported by the raw transcript.",
+        description="Unsupported claims removed from draft.",
     )
     missed_constraints: list[str] = Field(
         default_factory=list,
-        description="Constraints or details in the raw transcript missed by the initial extraction.",
+        description="Transcript details missed initially.",
     )
     gaps: list[GapItem] = Field(default_factory=list)
     risk_flags: list[RiskFlag] = Field(default_factory=list)
@@ -88,17 +88,11 @@ class AuditReport(BaseModel):
 class StrategistOutput(BaseModel):
     """Actionable client follow-up and clean scope summary."""
 
-    scope_summary: str = Field(
-        description="Clean, structured scope summary ready to share or review."
-    )
+    scope_summary: str = Field(description="Concise structured scope summary.")
     prioritized_questions: list[str] = Field(
         default_factory=list,
-        description="Top 3-5 questions ordered from highest risk to lowest.",
+        description="Top 3-5 questions ordered by risk.",
     )
-    whatsapp_follow_up: str = Field(
-        description="Short, polite, ready-to-send WhatsApp message to clarify gaps with the client."
-    )
-    email_subject: str = Field(description="Concise email subject line for the client follow-up.")
-    email_follow_up: str = Field(
-        description="Ready-to-send email summarizing understood scope and open questions."
-    )
+    whatsapp_follow_up: str = Field(description="Concise, polite WhatsApp follow-up.")
+    email_subject: str = Field(description="Concise email subject.")
+    email_follow_up: str = Field(description="Client follow-up email.")

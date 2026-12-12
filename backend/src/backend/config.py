@@ -50,6 +50,17 @@ class Settings(BaseSettings):
     )
     gemini_model: str = Field(default="gemini-flash-latest", alias="GEMINI_MODEL")
     default_tts_provider: str = Field(default="edge-tts", alias="DEFAULT_TTS_PROVIDER")
+
+    # Token Optimization & Caching
+    enable_demo_cache: bool = Field(default=True, alias="ENABLE_DEMO_CACHE")
+    enable_response_cache: bool = Field(default=True, alias="ENABLE_RESPONSE_CACHE")
+    response_cache_ttl_seconds: int = Field(
+        default=86400 * 7, alias="RESPONSE_CACHE_TTL_SECONDS"
+    )
+    cache_prompt_version: str = Field(default="v1", alias="CACHE_PROMPT_VERSION")
+    llm_fast_max_tokens: int = Field(default=900, alias="LLM_FAST_MAX_TOKENS")
+    llm_reasoning_max_tokens: int = Field(default=1400, alias="LLM_REASONING_MAX_TOKENS")
+    demo_stream_step_delay_ms: int = Field(default=140, alias="DEMO_STREAM_STEP_DELAY_MS")
     observability_provider: str = Field(default="langsmith", alias="OBSERVABILITY_PROVIDER")
     langchain_tracing_v2: bool = Field(default=False, alias="LANGCHAIN_TRACING_V2")
     langchain_api_key: str = Field(default="", alias="LANGCHAIN_API_KEY")

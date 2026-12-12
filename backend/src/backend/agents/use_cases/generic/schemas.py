@@ -10,18 +10,16 @@ from pydantic import BaseModel, Field
 class GenericFacts(BaseModel):
     """Structured extraction for any general spoken note, idea, or plan."""
 
-    intent: str = Field(description="Core goal or intent behind what the user spoke.")
-    detected_category: str = Field(
-        description="Short category label (e.g. 'Product Idea', 'Event Plan', 'Decision', 'Operations')."
-    )
-    summary: str = Field(description="Concise 2-sentence summary of the spoken input.")
+    intent: str = Field(description="Core goal behind user input.")
+    detected_category: str = Field(description="Short category label.")
+    summary: str = Field(description="Concise 2-sentence summary.")
     key_facts: list[str] = Field(
         default_factory=list,
-        description="Concrete facts, decisions, people, or constraints explicitly stated.",
+        description="Explicit facts, decisions, or constraints.",
     )
     assumptions_detected: list[str] = Field(
         default_factory=list,
-        description="Implicit assumptions the user is making without confirming details.",
+        description="Unconfirmed implicit assumptions.",
     )
 
 
@@ -39,11 +37,9 @@ class GenericGapOutput(BaseModel):
 
     missing_information: list[GenericGapItem] = Field(default_factory=list)
     suggested_next_steps: list[str] = Field(default_factory=list)
-    draft_action_message: str = Field(
-        description="A concise, ready-to-use summary or action message the user can copy/share."
-    )
+    draft_action_message: str = Field(description="Concise shareable summary/action note.")
     readiness_score: int = Field(
         ge=0,
         le=100,
-        description="Estimated clarity/readiness score from 0 to 100 based on provided details.",
+        description="Clarity/readiness score (0-100).",
     )

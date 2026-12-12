@@ -1,0 +1,135 @@
+{
+  "sample_id": "real_estate",
+  "transcript": "Visited a 3 BHK apartment in Whitefield today, 1,450 sq ft carpet area, builder asking 1.35 Cr. Great natural light and walking distance to metro, but they haven't shared the RERA ID or car parking cost yet.",
+  "use_case_id": "real_estate",
+  "confidence": 0.97,
+  "completeness_score": 65,
+  "tokens_used": 2980,
+  "missing_gaps": [
+    {
+      "field": "RERA / Title / OC Status",
+      "question": "What is the exact RERA registration number, Occupancy Certificate (OC) status, and Khata type?",
+      "severity": "critical",
+      "why_it_matters": "Protects against unapproved floors, delayed possession, and home-loan rejection."
+    },
+    {
+      "field": "All-In Hidden Charges & Car Parking",
+      "question": "What is the car parking charge, GST, stamp duty, floor-rise, and maintenance deposit on top of 1.35 Cr?",
+      "severity": "critical",
+      "why_it_matters": "Extra builder charges and statutory taxes commonly add 10-18% to the quoted base price."
+    },
+    {
+      "field": "Possession Timeline & Utility Backup",
+      "question": "When is legal possession scheduled, and what are the Cauvery water and DG power backup terms?",
+      "severity": "recommended",
+      "why_it_matters": "Whitefield properties vary widely in water supply reliability and handover readiness."
+    }
+  ],
+  "agent_steps": [
+    {
+      "event_id": "demo-re-route",
+      "stage": "route",
+      "title": "Understanding your note",
+      "summary": "Matched your note to the most helpful structure."
+    },
+    {
+      "event_id": "demo-re-extract",
+      "stage": "extract",
+      "title": "Capturing property details",
+      "summary": "Buying · 3 BHK · Whitefield"
+    },
+    {
+      "event_id": "demo-re-audit",
+      "stage": "audit",
+      "title": "Checking legal & cost details",
+      "summary": "Reviewed what you shared and highlighted a few missing pieces.",
+      "highlights": [
+        "3 details to confirm"
+      ]
+    },
+    {
+      "event_id": "demo-re-draft",
+      "stage": "draft",
+      "title": "Preparing verdict & drafts",
+      "summary": "Your structured overview and follow-up messages are ready."
+    }
+  ],
+  "structured_output": {
+    "use_case_id": "real_estate",
+    "summary": "Visited a 3 BHK apartment in Whitefield with 1,450 sq ft carpet area quoted at ₹1.35 Cr (₹9,310/sq.ft). Strong natural light and metro walkability, but RERA ID, possession timeline, and car parking/all-in charges are still unverified.",
+    "scorecard_verdict": "Promising location & layout (~₹9,310/sq.ft on carpet area), but hold any token advance until RERA ID, OC/Khata status, and the all-in cost sheet (including parking) are verified in writing.",
+    "completeness_score": 65,
+    "missing_pillars": [
+      "RERA / Title / OC Status",
+      "Possession & Hidden Charges"
+    ],
+    "visit_intent": "buying",
+    "property_type": "Apartment",
+    "configuration": "3 BHK",
+    "location": "Whitefield",
+    "asking_or_budget": "1.35 Cr",
+    "area_sqft": "1,450 sq ft",
+    "legal_or_rera_status": null,
+    "possession_or_availability": null,
+    "extra_costs_mentioned": [],
+    "price_metrics": {
+      "parsed_amount_inr": 13500000.0,
+      "parsed_area_sqft": 1450.0,
+      "price_per_sqft_inr": 9310.34
+    },
+    "highlights": [
+      "Great natural light",
+      "Walking distance to metro"
+    ],
+    "stated_issues": [],
+    "hallucinations_removed": [],
+    "missed_details": [
+      "Possession date / ready-to-move status not mentioned",
+      "Water source (Cauvery vs. tanker) and UDS share not captured"
+    ],
+    "gaps": [
+      {
+        "field": "RERA / Title / OC Status",
+        "question": "What is the exact RERA registration number, Occupancy Certificate (OC) status, and Khata type?",
+        "severity": "critical",
+        "why_it_matters": "Protects against unapproved floors, delayed possession, and home-loan rejection."
+      },
+      {
+        "field": "All-In Hidden Charges & Car Parking",
+        "question": "What is the car parking charge, GST, stamp duty, floor-rise, and maintenance deposit on top of 1.35 Cr?",
+        "severity": "critical",
+        "why_it_matters": "Extra builder charges and statutory taxes commonly add 10-18% to the quoted base price."
+      },
+      {
+        "field": "Possession Timeline & Utility Backup",
+        "question": "When is legal possession scheduled, and what are the Cauvery water and DG power backup terms?",
+        "severity": "recommended",
+        "why_it_matters": "Whitefield properties vary widely in water supply reliability and handover readiness."
+      }
+    ],
+    "risk_flags": [
+      {
+        "title": "Unverified RERA registration",
+        "severity": "high",
+        "reason": "Builder has not shared the RERA ID yet to verify sanctioned plan and delivery timeline.",
+        "transcript_evidence": "haven't shared the RERA ID"
+      },
+      {
+        "title": "Excluded car parking & all-in cost ambiguity",
+        "severity": "medium",
+        "reason": "Covered parking, GST, club charges, and registration can significantly raise effective ₹/sq.ft.",
+        "transcript_evidence": "or car parking cost yet"
+      }
+    ],
+    "past_visit_insights": [],
+    "prioritized_questions": [
+      "Please share the Karnataka RERA registration number and sanctioned floor plan.",
+      "What is the exact all-in cost sheet including covered car parking, floor-rise, clubhouse, GST, and stamp duty?",
+      "Is the project OC-received or under construction, and what is the RERA handover date?",
+      "Is the 1,450 sq ft strictly RERA carpet area or super built-up area, and what is the UDS?"
+    ],
+    "whatsapp_follow_up": "Hi, thanks for showing the 3 BHK apartment in Whitefield (1,450 sq ft, ₹1.35 Cr) today—loved the natural light and metro access.\n\nBefore taking next steps, could you please share:\n1. RERA registration ID & OC/Khata status\n2. Complete all-in cost sheet (covered car parking, floor-rise, clubhouse, GST & maintenance deposit)\n3. Confirmed possession timeline & UDS details\n\nThank you!",
+    "email_subject": "Whitefield 3 BHK Visit — Request for RERA ID & All-In Cost Sheet",
+    "email_follow_up": "Hello,\n\nThank you for arranging the site visit for the 3 BHK apartment in Whitefield (1,450 sq ft carpet area, quoted at ₹1.35 Cr).\n\nBefore we evaluate next steps, please share the following documents in writing:\n1. RERA registration certificate/number and A-Khata / OC status.\n2. Itemized all-in cost sheet including covered car parking, clubhouse/amenities, floor-rise, GST, stamp duty, and advance maintenance.\n3. Confirmed handover/possession date and Undivided Share (UDS) of land.\n\nLooking forward to reviewing these details.\n\nBest regards,"
+  }
+}

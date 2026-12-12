@@ -1,0 +1,114 @@
+{
+  "sample_id": "generic",
+  "transcript": "Thinking about running a weekend AI builders meetup in Indiranagar next month with 40 seats, lightning demos, and coffee sponsors, but haven't locked venue or pricing.",
+  "use_case_id": "generic",
+  "confidence": 0.91,
+  "completeness_score": 77,
+  "tokens_used": 1820,
+  "missing_gaps": [
+    {
+      "field": "Venue & Logistics",
+      "question": "Which Indiranagar venues fit 40 people with AV/projector setup and weekend availability next month?",
+      "severity": "critical",
+      "why_it_matters": "Venue capacity, AV quality, and rental cost anchor both the date and ticket pricing."
+    },
+    {
+      "field": "Ticket Pricing & Sponsor Tier",
+      "question": "Will tickets be free/refundable-RSVP or paid, and what does a coffee sponsor package cost?",
+      "severity": "critical",
+      "why_it_matters": "Clarifies break-even economics and prevents high no-show rates common in free meetups."
+    },
+    {
+      "field": "Owners & Demo Curation",
+      "question": "Who is co-hosting, and how many 5-minute lightning demo slots will be selected before launch?",
+      "severity": "recommended",
+      "why_it_matters": "Assigning owners early keeps speaker outreach and check-in smooth."
+    }
+  ],
+  "agent_steps": [
+    {
+      "event_id": "demo-gn-route",
+      "stage": "route",
+      "title": "Understanding your note",
+      "summary": "Matched your note to the most helpful structure."
+    },
+    {
+      "event_id": "demo-gn-extract",
+      "stage": "extract",
+      "title": "Organizing key facts",
+      "summary": "Event Plan: Planning a 40-seat weekend AI builders meetup in Indiranagar next month with lightning demos and coffee sponsors.",
+      "highlights": [
+        "Event Plan"
+      ]
+    },
+    {
+      "event_id": "demo-gn-audit",
+      "stage": "audit",
+      "title": "Finding missing details",
+      "summary": "Reviewed what you shared and highlighted a few missing pieces.",
+      "highlights": [
+        "3 details to confirm"
+      ]
+    }
+  ],
+  "structured_output": {
+    "use_case_id": "generic",
+    "intent": "Organize a 40-seat weekend AI builders meetup in Indiranagar next month",
+    "detected_category": "Event Plan",
+    "summary": "Planning a weekend AI builders meetup in Indiranagar next month for 40 attendees featuring lightning demos and coffee sponsors. Venue booking, ticket pricing, and co-organizer roles remain open.",
+    "key_facts": [
+      "Location: Indiranagar",
+      "Timing: Weekend next month",
+      "Capacity: 40 seats",
+      "Format: Lightning demos + coffee sponsors"
+    ],
+    "assumptions_detected": [
+      "Assumes an Indiranagar venue with AV/projector is available on a weekend next month",
+      "Assumes coffee sponsor commitments will cover refreshments without finalized pricing"
+    ],
+    "completeness_score": 77,
+    "missing_pillars": [
+      "Owners / Stakeholders"
+    ],
+    "signal_checks": {
+      "has_clear_goal": true,
+      "has_concrete_facts": true,
+      "has_timeline_or_date": true,
+      "has_owner_or_people": false,
+      "has_numbers_or_budget": true
+    },
+    "past_note_insights": [],
+    "gaps": [
+      {
+        "field": "Venue & Logistics",
+        "question": "Which Indiranagar venues fit 40 people with AV/projector setup and weekend availability next month?",
+        "severity": "critical",
+        "why_it_matters": "Venue capacity, AV quality, and rental cost anchor both the date and ticket pricing."
+      },
+      {
+        "field": "Ticket Pricing & Sponsor Tier",
+        "question": "Will tickets be free/refundable-RSVP or paid, and what does a coffee sponsor package cost?",
+        "severity": "critical",
+        "why_it_matters": "Clarifies break-even economics and prevents high no-show rates common in free meetups."
+      },
+      {
+        "field": "Owners & Demo Curation",
+        "question": "Who is co-hosting, and how many 5-minute lightning demo slots will be selected before launch?",
+        "severity": "recommended",
+        "why_it_matters": "Assigning owners early keeps speaker outreach and check-in smooth."
+      }
+    ],
+    "prioritized_questions": [
+      "Which Indiranagar venues fit 40 people with AV/projector setup and weekend availability next month?",
+      "Will tickets be free/refundable-RSVP or paid, and what does a coffee sponsor package cost?",
+      "Who is co-hosting, and how many 5-minute lightning demo slots will be selected before launch?"
+    ],
+    "suggested_next_steps": [
+      "Shortlist 2-3 Indiranagar coworking spaces or cafes with 40-seat AV availability and lock one weekend date.",
+      "Set a simple ticket model (e.g., ₹199-299 refundable/coffee-covered RSVP) to curb no-shows.",
+      "Create a 1-page lightning demo submission form (5-min slots, 4-5 demos) and pitch 2 local coffee/dev-tool sponsors.",
+      "Assign clear owners for venue setup, speaker prep, and registration desk."
+    ],
+    "draft_action_message": "Indiranagar AI Builders Meetup (Draft Plan)\n• When & Where: Weekend next month, Indiranagar (40 seats)\n• Format: Lightning demos + community networking over coffee\n• Open Decisions:\n  1. Confirm venue & AV cost\n  2. Lock ticket price vs. refundable RSVP & coffee sponsor package\n  3. Open lightning demo submissions & confirm co-host"
+  }
+}

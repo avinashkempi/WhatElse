@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -238,3 +238,76 @@ class SessionRepository:
             )
             rows = await cur.fetchall()
         return [dict(r) for r in rows]
+
+    async def get_cached_response(self, cache_key: str) -> dict[str, Any] | None:
+        """Fetch an unexpired exact-match cached response and increment hit_count."""
+        if self.pool is None or not cache_key:
+            return None
+
+        async with self.pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(
+                """
+                UPDATE response_cache
+                SET hit_count = hit_count + 1
+                WHERE cache_key = %s
+                  AND (expires_at IS NULL OR expires_at > now())
+                RETURNING payload, hit_count, use_case_id, prompt_version, model_id
+                """,
+                (cache_key,),
+            )
+            row = await cur.fetchone()
+        return dict(row) if row else None
+
+    async def set_cached_response(
+        self,
+        *,
+        cache_key: str,
+        use_case_id: str,
+        prompt_version: str,
+        model_id: str,
+        payload: dict[str, Any],
+        ttl_seconds: int | None = None,
+    ) -> None:
+        """Insert or update a cached response payload in Postgres."""
+        if self.pool is None or not cache_key:
+            return
+
+        expires_at = (
+            datetime.now(UTC) + timedelta(seconds=ttl_seconds)
+            if ttl_seconds and ttl_seconds > 0
+            else None
+        )
+        async with self.pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(
+                """
+                INSERT INTO response_cache (
+                    cache_key, use_case_id, prompt_version, model_id, payload, hit_count, expires_at
+                )
+                VALUES (%s, %s, %s, %s, %s::jsonb, 0, %s)
+                ON CONFLICT (cache_key) DO UPDATE SET
+                    use_case_id = EXCLUDED.use_case_id,
+                    prompt_version = EXCLUDED.prompt_version,
+                    model_id = EXCLUDED.model_id,
+                    payload = EXCLUDED.payload,
+                    created_at = now(),
+                    expires_at = EXCLUDED.expires_at
+                """,
+                (
+                    cache_key,
+                    use_case_id,
+                    prompt_version,
+                    model_id,
+                    json.dumps(payload, default=str),
+                    expires_at,
+                ),
+            )
+
+    async def purge_expired_cache(self) -> int:
+        """Delete expired rows from response_cache and return deleted row count."""
+        if self.pool is None:
+            return 0
+        async with self.pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(
+                "DELETE FROM response_cache WHERE expires_at IS NOT NULL AND expires_at <= now()"
+            )
+            return cur.rowcount

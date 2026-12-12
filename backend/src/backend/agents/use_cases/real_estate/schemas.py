@@ -12,51 +12,51 @@ class PropertyExtract(BaseModel):
 
     visit_intent: Literal["buying", "renting", "selling", "investing", "unknown"] = Field(
         default="unknown",
-        description="Whether the user is buying, renting, selling, or investing.",
+        description="Visit intent.",
     )
     property_type: str | None = Field(
         default=None,
-        description="e.g. Apartment, Villa, Plot, Commercial office, or null.",
+        description="Apartment, Villa, Plot, Commercial, or null.",
     )
     configuration: str | None = Field(
         default=None,
-        description="e.g. '3 BHK', '2400 sq ft', 'Corner plot', or null.",
+        description="e.g. '3 BHK', 'Corner plot', or null.",
     )
     location: str | None = Field(
         default=None,
-        description="Neighborhood, project name, or city mentioned, or null.",
+        description="Neighborhood, project, or city, or null.",
     )
     asking_or_budget: str | None = Field(
         default=None,
-        description="Asking price, monthly rent, or user budget verbatim (e.g. '1.35 Cr', '45k/mo').",
+        description="Verbatim price, rent, or budget, or null.",
     )
     area_sqft: str | None = Field(
         default=None,
-        description="Carpet or super built-up area mentioned (e.g. '1450 sq ft'), or null.",
+        description="Carpet or built-up sq ft, or null.",
     )
     legal_or_rera_status: str | None = Field(
         default=None,
-        description="Mentioned RERA ID, OC/CC, khata/title status, or null if unverified.",
+        description="RERA ID, OC/CC, Khata/title, or null.",
     )
     possession_or_availability: str | None = Field(
         default=None,
-        description="Ready-to-move, possession date, or move-in timeline, or null.",
+        description="Possession date or availability, or null.",
     )
     extra_costs_mentioned: list[str] = Field(
         default_factory=list,
-        description="Maintenance, parking, deposit, registration, or club charges mentioned.",
+        description="Parking, deposit, GST, maintenance, registration.",
     )
     highlights: list[str] = Field(
         default_factory=list,
-        description="Positive observations from the visit (light, ventilation, amenities, metro).",
+        description="Positive visit observations.",
     )
     stated_issues: list[str] = Field(
         default_factory=list,
-        description="Concerns or defects noticed (seepage, traffic noise, narrow road).",
+        description="Concerns or defects noticed.",
     )
     explicit_quotes: list[str] = Field(
         default_factory=list,
-        description="Short verbatim quotes grounding key numbers and claims.",
+        description="Short verbatim quotes grounding key numbers.",
     )
 
 
@@ -91,18 +91,12 @@ class PropertyAudit(BaseModel):
 class PropertyStrategistOutput(BaseModel):
     """Final verdict, broker/seller questions, and ready-to-send WhatsApp message."""
 
-    visit_summary: str = Field(description="Concise 2-3 sentence summary of the property visit.")
-    scorecard_verdict: str = Field(
-        description="Short verdict on deal readiness and biggest due-diligence blocker."
-    )
+    visit_summary: str = Field(description="Concise 2-3 sentence visit summary.")
+    scorecard_verdict: str = Field(description="Deal readiness verdict and key blocker.")
     prioritized_questions: list[str] = Field(
         default_factory=list,
-        description="Top 3-5 due-diligence questions for the broker, builder, or owner.",
+        description="Top 3-5 due-diligence questions.",
     )
-    whatsapp_broker_message: str = Field(
-        description="Polite, structured WhatsApp message to send to the broker or owner."
-    )
-    email_subject: str = Field(description="Subject line for written confirmation email.")
-    email_follow_up: str = Field(
-        description="Structured confirmation email requesting documents and cost breakup."
-    )
+    whatsapp_broker_message: str = Field(description="Polite WhatsApp message to broker/owner.")
+    email_subject: str = Field(description="Concise email subject.")
+    email_follow_up: str = Field(description="Confirmation email requesting docs & cost sheet.")

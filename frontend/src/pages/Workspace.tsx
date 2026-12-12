@@ -93,6 +93,7 @@ export function Workspace() {
   const [editingTranscript, setEditingTranscript] = useState(false);
   const [draftTranscript, setDraftTranscript] = useState("");
   const [isSpeakingTTS, setIsSpeakingTTS] = useState(false);
+  const [demoLiveMode, setDemoLiveMode] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [liveStatus, setLiveStatus] = useState("");
 
@@ -174,7 +175,11 @@ export function Workspace() {
   );
 
   const runTranscriptPipeline = useCallback(
-    async (transcriptText: string, overrideUseCase?: string) => {
+    async (
+      transcriptText: string,
+      overrideUseCase?: string,
+      options?: { bypassCache?: boolean }
+    ) => {
       const cleaned = transcriptText.trim();
       if (!cleaned) return;
 
@@ -194,13 +199,15 @@ export function Workspace() {
         setActiveSession(created);
         setDraftTranscript(created.transcript);
 
-        const query = overrideUseCase
-          ? `?override_use_case=${encodeURIComponent(overrideUseCase)}`
-          : "";
+        const params = new URLSearchParams();
+        if (overrideUseCase) params.set("override_use_case", overrideUseCase);
+        if (options?.bypassCache) params.set("use_cache", "false");
+        const query = params.toString() ? `?${params.toString()}` : "";
         await streamAgentEndpoint(
           `/api/sessions/${created.id}/stream${query}`,
           undefined,
-          attachStreamHandlers()
+          attachStreamHandlers(),
+          options
         );
       } catch (err) {
         setErrorBanner(err instanceof Error ? err.message : "Failed to prepare your brief");
@@ -734,7 +741,11 @@ export function Workspace() {
                 <button
                   type="button"
                   disabled={isStreaming || voice.isRecording}
-                  onClick={() => runTranscriptPipeline(DEMO_SAMPLES.freelancer)}
+                  onClick={() =>
+                    runTranscriptPipeline(DEMO_SAMPLES.freelancer, undefined, {
+                      bypassCache: demoLiveMode,
+                    })
+                  }
                   className="tactile-press inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-50"
                 >
                   <Sparkles className="h-3 w-3" aria-hidden="true" />
@@ -743,7 +754,11 @@ export function Workspace() {
                 <button
                   type="button"
                   disabled={isStreaming || voice.isRecording}
-                  onClick={() => runTranscriptPipeline(DEMO_SAMPLES.real_estate)}
+                  onClick={() =>
+                    runTranscriptPipeline(DEMO_SAMPLES.real_estate, undefined, {
+                      bypassCache: demoLiveMode,
+                    })
+                  }
                   className="tactile-press inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-50"
                 >
                   <Sparkles className="h-3 w-3" aria-hidden="true" />
@@ -752,11 +767,29 @@ export function Workspace() {
                 <button
                   type="button"
                   disabled={isStreaming || voice.isRecording}
-                  onClick={() => runTranscriptPipeline(DEMO_SAMPLES.generic)}
+                  onClick={() =>
+                    runTranscriptPipeline(DEMO_SAMPLES.generic, undefined, {
+                      bypassCache: demoLiveMode,
+                    })
+                  }
                   className="tactile-press inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-50"
                 >
                   <Sparkles className="h-3 w-3" aria-hidden="true" />
                   <span>Generic Idea</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!demoLiveMode}
+                  disabled={isStreaming}
+                  onClick={() => setDemoLiveMode((prev) => !prev)}
+                  title={
+                    demoLiveMode
+                      ? "Samples run live against LLM providers"
+                      : "Samples replay cached results (0 LLM tokens)"
+                  }
+                  className="tactile-press inline-flex items-center gap-1 rounded-sm border border-dashed border-[var(--border-subtle)] px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                >
+                  <span>{demoLiveMode ? "Live LLM" : "Cached (0 tok)"}</span>
                 </button>
               </div>
             </div>
@@ -803,6 +836,14 @@ export function Workspace() {
                 </div>
 
                 <div className="flex items-center gap-2">
+                  {typeof output._cache_hit === "string" && output._cache_hit && (
+                    <span
+                      title="Served from cache with 0 LLM tokens"
+                      className="rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]"
+                    >
+                      {output._cache_hit === "demo" ? "Cached Demo" : "Cached"}
+                    </span>
+                  )}
                   {typeof output.summary === "string" && output.summary && (
                     <button
                       type="button"

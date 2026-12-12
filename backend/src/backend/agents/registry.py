@@ -42,7 +42,7 @@ class UseCaseRegistry:
         return list(self._specs.values())
 
     def list_metadata(self) -> list[dict[str, Any]]:
-        """Return lightweight metadata descriptions for the Orchestrator prompt & UI."""
+        """Return metadata descriptions for the API & UI."""
         return [
             {
                 "id": spec.id,
@@ -50,6 +50,17 @@ class UseCaseRegistry:
                 "description": spec.description,
                 "examples": spec.examples,
                 "confidence_threshold": spec.confidence_threshold,
+            }
+            for spec in self._specs.values()
+        ]
+
+    def list_compact_metadata(self) -> list[dict[str, Any]]:
+        """Return token-lean metadata for the Orchestrator router prompt."""
+        return [
+            {
+                "id": spec.id,
+                "description": spec.description,
+                "threshold": spec.confidence_threshold,
             }
             for spec in self._specs.values()
         ]

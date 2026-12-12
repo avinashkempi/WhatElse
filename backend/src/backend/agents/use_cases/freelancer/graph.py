@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import time
 from typing import Any
 
@@ -10,7 +9,13 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
-from backend.agents.state import BaseAgentState, combined_transcript, make_agent_event
+from backend.agents.state import (
+    BaseAgentState,
+    combined_transcript,
+    compact_json,
+    make_agent_event,
+    prune_resolved_gaps,
+)
 from backend.agents.use_cases.freelancer.prompts import (
     EXTRACTOR_PROMPT,
     GAP_AUDITOR_PROMPT,
@@ -56,7 +61,7 @@ def build_freelancer_subgraph(
                 SystemMessage(content=EXTRACTOR_PROMPT),
                 HumanMessage(content=f"Spoken brief transcript:\n{full_text}"),
             ],
-            tier="reasoning",
+            tier="fast",
             structured_schema=ExtractedScope,
             temperature=0.1,
         )
@@ -72,6 +77,10 @@ def build_freelancer_subgraph(
                     provider=res.provider,
                     model=res.model,
                     duration_ms=elapsed_ms,
+                    input_tokens=res.input_tokens,
+                    output_tokens=res.output_tokens,
+                    cached_tokens=res.cached_tokens,
+                    total_tokens=res.total_tokens,
                     tools_used=["structured_schema:ExtractedScope"],
                     summary=extracted.client_summary,
                     details={
@@ -81,6 +90,63 @@ def build_freelancer_subgraph(
                         "explicit_quotes": extracted.explicit_quotes[:4],
                     },
                     deliverables_count=len(extracted.deliverables),
+                )
+            ],
+        }
+
+    def route_after_extract(state: FreelancerState) -> str:
+        """Skip full LLM re-audit on clarify-resume or focused /refine turns."""
+        has_updates = bool(state.get("follow_up_answers"))
+        has_prior_audit = bool(state.get("audit_report")) or (
+            bool(state.get("is_refine")) and bool(state.get("prior_output"))
+        )
+        if has_updates and has_prior_audit:
+            return "refresh_metrics"
+        return "gap_auditor_agent"
+
+    async def refresh_metrics(state: FreelancerState) -> dict[str, Any]:
+        """Deterministically recompute completeness & prune resolved gaps (0 LLM tokens)."""
+        extracted = ExtractedScope.model_validate(state.get("extracted_scope") or {})
+        score, missing_pillars = score_scope_completeness(extracted)
+        risk_metrics = compute_freelancer_risk_metrics(extracted)
+        prior_audit = dict(state.get("audit_report") or {})
+        prior_output = dict(state.get("prior_output") or {})
+        raw_gaps = list(prior_audit.get("gaps") or prior_output.get("gaps") or [])
+        remaining_gaps = prune_resolved_gaps(
+            raw_gaps,
+            completeness_score=score,
+            missing_pillars=missing_pillars,
+            follow_up_answers=list(state.get("follow_up_answers") or []),
+        )
+        updated_audit = {
+            "verified_deliverables": extracted.deliverables
+            or prior_audit.get("verified_deliverables")
+            or [],
+            "hallucinations_removed": prior_audit.get("hallucinations_removed") or [],
+            "missed_constraints": prior_audit.get("missed_constraints") or [],
+            "gaps": remaining_gaps,
+            "risk_flags": prior_audit.get("risk_flags") or prior_output.get("risk_flags") or [],
+        }
+        return {
+            "audit_report": updated_audit,
+            "missing_pillars": missing_pillars,
+            "risk_metrics": risk_metrics,
+            "completeness_score": score,
+            "missing_gaps": remaining_gaps,
+            "clarifying_questions": [g.get("question", "") for g in remaining_gaps[:4]],
+            "agent_events": [
+                make_agent_event(
+                    "freelancer_gap_auditor",
+                    "Auditing Gaps & Risks",
+                    role="Gap & Risk Critic",
+                    duration_ms=0,
+                    tools_used=["score_scope_completeness", "delta_gap_prune"],
+                    summary=(
+                        f"Readiness {score}% · {len(remaining_gaps)} gaps · "
+                        f"Scope-creep risk: {risk_metrics['scope_creep_risk']}"
+                    ),
+                    completeness_score=score,
+                    gaps_found=len(remaining_gaps),
                 )
             ],
         }
@@ -97,20 +163,21 @@ def build_freelancer_subgraph(
             repo,
             full_text,
             session_id=state.get("session_id", ""),
+            limit=2,
         )
         past_context = (
-            "\n".join(f"- {b.get('content', '')[:300]}" for b in past_briefs)
+            "\n".join(f"- {b.get('content', '')[:180]}" for b in past_briefs)
             if past_briefs
-            else "None found."
+            else "None"
         )
 
+        compact_ext = extracted.model_dump(exclude={"explicit_quotes"})
         audit_input = (
-            f"RAW TRANSCRIPT:\n{full_text}\n\n"
-            f"AGENT 1 EXTRACTION:\n{json.dumps(extracted.model_dump(), indent=2)}\n\n"
-            f"COMPLETENESS SCORE: {score}/100\n"
-            f"MISSING MANDATORY PILLARS: {missing_pillars}\n"
-            f"RISK METRICS: {json.dumps(risk_metrics)}\n\n"
-            f"SIMILAR PAST BRIEFS FROM MEMORY:\n{past_context}"
+            f"RAW:{full_text}\n"
+            f"EXTRACTION:{compact_json(compact_ext)}\n"
+            f"SCORE:{score}/100|MISSING:{compact_json(missing_pillars)}|"
+            f"RISK:{compact_json(risk_metrics)}\n"
+            f"PAST:{past_context}"
         )
         res = await router.invoke_llm(
             [
@@ -146,6 +213,10 @@ def build_freelancer_subgraph(
                     provider=res.provider,
                     model=res.model,
                     duration_ms=elapsed_ms,
+                    input_tokens=res.input_tokens,
+                    output_tokens=res.output_tokens,
+                    cached_tokens=res.cached_tokens,
+                    total_tokens=res.total_tokens,
                     tools_used=tools,
                     summary=(
                         f"Readiness {score}% · {len(gaps_dicts)} gaps · "
@@ -246,12 +317,23 @@ def build_freelancer_subgraph(
         past_briefs = state.get("past_briefs") or []
         risk_metrics = state.get("risk_metrics") or {}
 
+        merged_context = {
+            "summary": extracted.get("client_summary"),
+            "deliverables": audit.get("verified_deliverables") or extracted.get("deliverables") or [],
+            "tech_constraints": extracted.get("tech_constraints") or [],
+            "timeline": extracted.get("timeline"),
+            "budget": extracted.get("budget"),
+            "revision_terms": extracted.get("revision_terms"),
+            "exclusions": extracted.get("exclusions") or [],
+            "acceptance_criteria": extracted.get("acceptance_criteria") or [],
+            "missed_constraints": audit.get("missed_constraints") or [],
+            "gaps": audit.get("gaps") or [],
+            "risk_flags": audit.get("risk_flags") or [],
+        }
         strategist_input = (
-            f"VERIFIED EXTRACTION:\n{json.dumps(extracted, indent=2)}\n\n"
-            f"AUDIT REPORT:\n{json.dumps(audit, indent=2)}\n\n"
-            f"COMPLETENESS SCORE: {score}/100\n"
-            f"MISSING PILLARS: {missing_pillars}\n"
-            f"RISK METRICS: {json.dumps(risk_metrics)}"
+            f"VERIFIED:{compact_json(merged_context)}\n"
+            f"SCORE:{score}/100|MISSING:{compact_json(missing_pillars)}|"
+            f"RISK:{compact_json(risk_metrics)}"
         )
         res = await router.invoke_llm(
             [
@@ -290,7 +372,7 @@ def build_freelancer_subgraph(
         }
 
         session_id = state.get("session_id", "")
-        if session_id:
+        if session_id and not state.get("skip_memory_index"):
             index_text = (
                 f"{strategy.scope_summary}\n"
                 f"Gaps: {', '.join(g.get('field', '') for g in audit.get('gaps', []))}"
@@ -310,6 +392,10 @@ def build_freelancer_subgraph(
                     provider=res.provider,
                     model=res.model,
                     duration_ms=elapsed_ms,
+                    input_tokens=res.input_tokens,
+                    output_tokens=res.output_tokens,
+                    cached_tokens=res.cached_tokens,
+                    total_tokens=res.total_tokens,
                     tools_used=["structured_schema:StrategistOutput", "pgvector_index"],
                     summary=strategy.scope_summary[:180],
                     details={
@@ -322,12 +408,18 @@ def build_freelancer_subgraph(
 
     graph = StateGraph(FreelancerState)
     graph.add_node("extractor_agent", extractor_agent)
+    graph.add_node("refresh_metrics", refresh_metrics)
     graph.add_node("gap_auditor_agent", gap_auditor_agent)
     graph.add_node("clarify_gate", clarify_gate)
     graph.add_node("strategist_agent", strategist_agent)
 
     graph.add_edge(START, "extractor_agent")
-    graph.add_edge("extractor_agent", "gap_auditor_agent")
+    graph.add_conditional_edges(
+        "extractor_agent",
+        route_after_extract,
+        {"refresh_metrics": "refresh_metrics", "gap_auditor_agent": "gap_auditor_agent"},
+    )
+    graph.add_edge("refresh_metrics", "strategist_agent")
     graph.add_edge("gap_auditor_agent", "clarify_gate")
     graph.add_conditional_edges(
         "clarify_gate",

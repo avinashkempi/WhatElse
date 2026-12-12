@@ -15,6 +15,7 @@ from backend.api.health import router as health_router
 from backend.api.sessions import router as sessions_router
 from backend.api.speech import router as speech_router
 from backend.config import get_settings
+from backend.core.cache import DemoFixtureCache, ResponseCache
 from backend.core.key_pool import KeyPoolRegistry
 from backend.core.observability import configure_logging, configure_observability
 from backend.core.providers import ProviderRouter
@@ -53,6 +54,12 @@ async def lifespan(app: FastAPI):
 
     app.state.registry = build_default_registry()
     app.state.repo = SessionRepository(db_manager.pool)
+    app.state.demo_cache = DemoFixtureCache()
+    app.state.response_cache = ResponseCache(
+        app.state.repo,
+        demo_cache=app.state.demo_cache,
+        ttl_seconds=settings.response_cache_ttl_seconds,
+    )
     app.state.checkpointer = db_manager.checkpointer or MemorySaver()
     app.state.graph = build_orchestrator_graph(
         app.state.router,

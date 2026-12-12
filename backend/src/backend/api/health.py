@@ -21,12 +21,19 @@ async def health_check(request: Request) -> dict:
         if provider_router is not None
         else settings.provider_key_counts()
     )
+    response_cache = getattr(request.app.state, "response_cache", None)
+    cache_stats = (
+        response_cache.stats.to_dict()
+        if response_cache is not None
+        else {"demo_hits": 0, "response_hits": 0, "misses": 0, "tokens_saved": 0}
+    )
 
     return {
         "status": status,
         "app": settings.app_name,
         "database": db_status,
         "providers": pool_status,
+        "cache": cache_stats,
         "default_tts_provider": settings.default_tts_provider,
         "observability_provider": getattr(
             request.app.state, "active_observability", settings.observability_provider

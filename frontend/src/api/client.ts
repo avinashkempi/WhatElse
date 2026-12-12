@@ -172,14 +172,23 @@ export interface StreamHandlers {
   onError?: (detail: string) => void;
 }
 
+export interface StreamOptions {
+  bypassCache?: boolean;
+}
+
 export async function streamAgentEndpoint(
   path: string,
   body: Record<string, unknown> | undefined,
-  handlers: StreamHandlers
+  handlers: StreamHandlers,
+  options?: StreamOptions
 ): Promise<void> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (options?.bypassCache) {
+    headers["X-Bypass-Cache"] = "true";
+  }
   const res = await fetch(apiUrl(path), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: body ? JSON.stringify(body) : undefined,
   });
 

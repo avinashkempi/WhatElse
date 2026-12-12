@@ -88,7 +88,7 @@ def build_orchestrator_graph(
                 ],
             }
 
-        catalog = active_registry.list_metadata()
+        catalog = active_registry.list_compact_metadata()
         full_text = combined_transcript(state)
 
         res = await router.invoke_llm(
@@ -96,9 +96,9 @@ def build_orchestrator_graph(
                 SystemMessage(content=ROUTER_SYSTEM_PROMPT),
                 HumanMessage(
                     content=(
-                        f"REGISTERED USE CASES:\n{json.dumps(catalog, indent=2)}\n\n"
-                        f"PRIOR ACTIVE USE CASE: {prior_use_case or 'none'}\n\n"
-                        f"TRANSCRIPT:\n{full_text}"
+                        f"USE CASES:{json.dumps(catalog, separators=(',', ':'))}\n"
+                        f"PRIOR:{prior_use_case or 'none'}\n"
+                        f"TRANSCRIPT:{full_text}"
                     )
                 ),
             ],
@@ -135,6 +135,10 @@ def build_orchestrator_graph(
                     provider=res.provider,
                     model=res.model,
                     duration_ms=elapsed_ms,
+                    input_tokens=res.input_tokens,
+                    output_tokens=res.output_tokens,
+                    cached_tokens=res.cached_tokens,
+                    total_tokens=res.total_tokens,
                     tools_used=["structured_schema:RouteDecision"],
                     summary=decision.reasoning,
                     details={

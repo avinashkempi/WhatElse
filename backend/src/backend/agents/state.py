@@ -86,6 +86,7 @@ class BaseAgentState(TypedDict, total=False):
     active_use_case: str | None
     is_refine: bool
     prior_output: dict[str, Any]
+    skip_memory_index: bool
 
     route_use_case: str
     route_confidence: float
@@ -106,3 +107,37 @@ def combined_transcript(state: BaseAgentState) -> str:
         return base
     joined = "\n".join(f"- {ans}" for ans in answers)
     return f"{base}\n\nFollow-up updates & clarifications from user:\n{joined}"
+
+
+def compact_json(data: Any) -> str:
+    """Serialize JSON compactly without indentation to minimize prompt tokens."""
+    import json
+
+    return json.dumps(data, separators=(",", ":"), default=str)
+
+
+def prune_resolved_gaps(
+    gaps: list[dict[str, Any]],
+    *,
+    completeness_score: int,
+    missing_pillars: list[str],
+    follow_up_answers: list[str],
+) -> list[dict[str, Any]]:
+    """Deterministically drop gaps resolved by follow-up answers without an extra LLM call."""
+    if completeness_score >= 100 and not missing_pillars:
+        return []
+    answers_text = " ".join(follow_up_answers).lower()
+    missing_lower = " ".join(missing_pillars).lower()
+    remaining: list[dict[str, Any]] = []
+    for gap in gaps:
+        field = str(gap.get("field") or "").strip()
+        field_tokens = [tok for tok in field.lower().replace("/", " ").split() if len(tok) > 2]
+        explicitly_answered = f"{field.lower()}:" in answers_text
+        if explicitly_answered:
+            continue
+        if field_tokens and any(tok in answers_text for tok in field_tokens) and not any(
+            tok in missing_lower for tok in field_tokens
+        ):
+            continue
+        remaining.append(gap)
+    return remaining

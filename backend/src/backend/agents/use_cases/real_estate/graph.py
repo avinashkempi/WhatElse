@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import time
 from typing import Any
 
@@ -11,7 +10,13 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from backend.agents.memory import index_session_memory, lookup_similar_sessions
-from backend.agents.state import BaseAgentState, combined_transcript, make_agent_event
+from backend.agents.state import (
+    BaseAgentState,
+    combined_transcript,
+    compact_json,
+    make_agent_event,
+    prune_resolved_gaps,
+)
 from backend.agents.use_cases.real_estate.prompts import (
     PROPERTY_EXTRACTOR_PROMPT,
     PROPERTY_STRATEGIST_PROMPT,
@@ -52,7 +57,7 @@ def build_real_estate_subgraph(
                 SystemMessage(content=PROPERTY_EXTRACTOR_PROMPT),
                 HumanMessage(content=f"Spoken site-visit notes:\n{full_text}"),
             ],
-            tier="reasoning",
+            tier="fast",
             structured_schema=PropertyExtract,
             temperature=0.1,
         )
@@ -68,6 +73,10 @@ def build_real_estate_subgraph(
                     provider=res.provider,
                     model=res.model,
                     duration_ms=elapsed_ms,
+                    input_tokens=res.input_tokens,
+                    output_tokens=res.output_tokens,
+                    cached_tokens=res.cached_tokens,
+                    total_tokens=res.total_tokens,
                     tools_used=["structured_schema:PropertyExtract"],
                     summary=(
                         f"{extracted.visit_intent.title()} · "
@@ -85,6 +94,66 @@ def build_real_estate_subgraph(
             ],
         }
 
+    def route_after_extract(state: RealEstateState) -> str:
+        """Skip full LLM re-audit on clarify-resume or focused /refine turns."""
+        has_updates = bool(state.get("follow_up_answers"))
+        has_prior_audit = bool(state.get("property_audit")) or (
+            bool(state.get("is_refine")) and bool(state.get("prior_output"))
+        )
+        if has_updates and has_prior_audit:
+            return "refresh_metrics"
+        return "site_audit_agent"
+
+    async def refresh_metrics(state: RealEstateState) -> dict[str, Any]:
+        """Deterministically recompute readiness/price metrics & prune resolved gaps (0 LLM tokens)."""
+        extracted = PropertyExtract.model_validate(state.get("property_extract") or {})
+        score, missing_pillars, price_metrics = score_property_readiness(extracted)
+        prior_audit = dict(state.get("property_audit") or {})
+        prior_output = dict(state.get("prior_output") or {})
+        raw_gaps = list(prior_audit.get("gaps") or prior_output.get("gaps") or [])
+        remaining_gaps = prune_resolved_gaps(
+            raw_gaps,
+            completeness_score=score,
+            missing_pillars=missing_pillars,
+            follow_up_answers=list(state.get("follow_up_answers") or []),
+        )
+        updated_audit = {
+            "verified_highlights": extracted.highlights
+            or prior_audit.get("verified_highlights")
+            or [],
+            "hallucinations_removed": prior_audit.get("hallucinations_removed") or [],
+            "missed_details": prior_audit.get("missed_details") or [],
+            "gaps": remaining_gaps,
+            "risk_flags": prior_audit.get("risk_flags") or prior_output.get("risk_flags") or [],
+        }
+        return {
+            "property_audit": updated_audit,
+            "missing_pillars": missing_pillars,
+            "price_metrics": price_metrics,
+            "completeness_score": score,
+            "missing_gaps": remaining_gaps,
+            "clarifying_questions": [g.get("question", "") for g in remaining_gaps[:4]],
+            "agent_events": [
+                make_agent_event(
+                    "real_estate_auditor",
+                    "Auditing Legal, Cost & Site Risks",
+                    role="Due-Diligence Critic",
+                    duration_ms=0,
+                    tools_used=["score_property_readiness", "delta_gap_prune"],
+                    summary=(
+                        f"Readiness {score}% · {len(remaining_gaps)} checks missing"
+                        + (
+                            f" · ₹{price_metrics['price_per_sqft_inr']:,.0f}/sq.ft"
+                            if price_metrics.get("price_per_sqft_inr")
+                            else ""
+                        )
+                    ),
+                    completeness_score=score,
+                    gaps_found=len(remaining_gaps),
+                )
+            ],
+        }
+
     async def site_audit_agent(state: RealEstateState) -> dict[str, Any]:
         t0 = time.monotonic()
         full_text = combined_transcript(state)
@@ -97,20 +166,21 @@ def build_real_estate_subgraph(
             use_case_id="real_estate",
             query_text=full_text,
             session_id=state.get("session_id", ""),
+            limit=2,
         )
         past_context = (
-            "\n".join(f"- {b.get('content', '')[:300]}" for b in past_visits)
+            "\n".join(f"- {b.get('content', '')[:180]}" for b in past_visits)
             if past_visits
-            else "None found."
+            else "None"
         )
 
+        compact_ext = extracted.model_dump(exclude={"explicit_quotes"})
         audit_input = (
-            f"RAW TRANSCRIPT:\n{full_text}\n\n"
-            f"AGENT 1 EXTRACTION:\n{json.dumps(extracted.model_dump(), indent=2)}\n\n"
-            f"READINESS SCORE: {score}/100\n"
-            f"MISSING PILLARS: {missing_pillars}\n"
-            f"PRICE METRICS: {json.dumps(price_metrics)}\n\n"
-            f"SIMILAR PAST SITE VISITS:\n{past_context}"
+            f"RAW:{full_text}\n"
+            f"EXTRACTION:{compact_json(compact_ext)}\n"
+            f"SCORE:{score}/100|MISSING:{compact_json(missing_pillars)}|"
+            f"PRICE:{compact_json(price_metrics)}\n"
+            f"PAST:{past_context}"
         )
         res = await router.invoke_llm(
             [
@@ -146,6 +216,10 @@ def build_real_estate_subgraph(
                     provider=res.provider,
                     model=res.model,
                     duration_ms=elapsed_ms,
+                    input_tokens=res.input_tokens,
+                    output_tokens=res.output_tokens,
+                    cached_tokens=res.cached_tokens,
+                    total_tokens=res.total_tokens,
                     tools_used=tools,
                     summary=(
                         f"Readiness {score}% · {len(gaps_dicts)} checks missing"
@@ -246,12 +320,26 @@ def build_real_estate_subgraph(
         price_metrics = state.get("price_metrics") or {}
         past_visits = state.get("past_visits") or []
 
+        merged_context = {
+            "visit_intent": extracted.get("visit_intent", "unknown"),
+            "property_type": extracted.get("property_type"),
+            "configuration": extracted.get("configuration"),
+            "location": extracted.get("location"),
+            "asking_or_budget": extracted.get("asking_or_budget"),
+            "area_sqft": extracted.get("area_sqft"),
+            "legal_or_rera_status": extracted.get("legal_or_rera_status"),
+            "possession_or_availability": extracted.get("possession_or_availability"),
+            "extra_costs": extracted.get("extra_costs_mentioned") or [],
+            "highlights": audit.get("verified_highlights") or extracted.get("highlights") or [],
+            "stated_issues": extracted.get("stated_issues") or [],
+            "missed_details": audit.get("missed_details") or [],
+            "gaps": audit.get("gaps") or [],
+            "risk_flags": audit.get("risk_flags") or [],
+        }
         strategist_input = (
-            f"PROPERTY EXTRACT:\n{json.dumps(extracted, indent=2)}\n\n"
-            f"SITE AUDIT:\n{json.dumps(audit, indent=2)}\n\n"
-            f"READINESS SCORE: {score}/100\n"
-            f"MISSING PILLARS: {missing_pillars}\n"
-            f"PRICE METRICS: {json.dumps(price_metrics)}"
+            f"VERIFIED:{compact_json(merged_context)}\n"
+            f"SCORE:{score}/100|MISSING:{compact_json(missing_pillars)}|"
+            f"PRICE:{compact_json(price_metrics)}"
         )
         res = await router.invoke_llm(
             [
@@ -295,7 +383,7 @@ def build_real_estate_subgraph(
         }
 
         session_id = state.get("session_id", "")
-        if session_id:
+        if session_id and not state.get("skip_memory_index"):
             index_text = (
                 f"{strategy.visit_summary}\n"
                 f"Location: {extracted.get('location') or 'unknown'}\n"
@@ -320,6 +408,10 @@ def build_real_estate_subgraph(
                     provider=res.provider,
                     model=res.model,
                     duration_ms=elapsed_ms,
+                    input_tokens=res.input_tokens,
+                    output_tokens=res.output_tokens,
+                    cached_tokens=res.cached_tokens,
+                    total_tokens=res.total_tokens,
                     tools_used=["structured_schema:PropertyStrategistOutput", "pgvector_index"],
                     summary=strategy.scorecard_verdict[:180],
                     details={
@@ -332,12 +424,18 @@ def build_real_estate_subgraph(
 
     graph = StateGraph(RealEstateState)
     graph.add_node("property_extractor_agent", property_extractor_agent)
+    graph.add_node("refresh_metrics", refresh_metrics)
     graph.add_node("site_audit_agent", site_audit_agent)
     graph.add_node("real_estate_clarify_gate", real_estate_clarify_gate)
     graph.add_node("advisor_strategist_agent", advisor_strategist_agent)
 
     graph.add_edge(START, "property_extractor_agent")
-    graph.add_edge("property_extractor_agent", "site_audit_agent")
+    graph.add_conditional_edges(
+        "property_extractor_agent",
+        route_after_extract,
+        {"refresh_metrics": "refresh_metrics", "site_audit_agent": "site_audit_agent"},
+    )
+    graph.add_edge("refresh_metrics", "advisor_strategist_agent")
     graph.add_edge("site_audit_agent", "real_estate_clarify_gate")
     graph.add_conditional_edges(
         "real_estate_clarify_gate",

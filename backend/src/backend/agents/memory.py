@@ -21,7 +21,7 @@ async def lookup_similar_sessions(
     use_case_id: str,
     query_text: str,
     session_id: str,
-    limit: int = 3,
+    limit: int = 2,
 ) -> list[dict[str, Any]]:
     """Retrieve similar past sessions for the same use case via pgvector (best-effort)."""
     if repo is None or repo.pool is None or not query_text.strip():

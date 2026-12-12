@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import time
 from typing import Any
 
@@ -10,7 +9,12 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 
 from backend.agents.memory import index_session_memory, lookup_similar_sessions
-from backend.agents.state import BaseAgentState, combined_transcript, make_agent_event
+from backend.agents.state import (
+    BaseAgentState,
+    combined_transcript,
+    compact_json,
+    make_agent_event,
+)
 from backend.agents.use_cases.generic.prompts import (
     GENERIC_FACTS_PROMPT,
     GENERIC_GAP_FINDER_PROMPT,
@@ -41,7 +45,7 @@ def build_generic_subgraph(
                 SystemMessage(content=GENERIC_FACTS_PROMPT),
                 HumanMessage(content=f"Spoken input:\n{full_text}"),
             ],
-            tier="reasoning",
+            tier="fast",
             structured_schema=GenericFacts,
             temperature=0.2,
         )
@@ -57,6 +61,10 @@ def build_generic_subgraph(
                     provider=res.provider,
                     model=res.model,
                     duration_ms=elapsed_ms,
+                    input_tokens=res.input_tokens,
+                    output_tokens=res.output_tokens,
+                    cached_tokens=res.cached_tokens,
+                    total_tokens=res.total_tokens,
                     tools_used=["structured_schema:GenericFacts"],
                     summary=f"{facts.detected_category}: {facts.summary}",
                     details={
@@ -82,11 +90,12 @@ def build_generic_subgraph(
             use_case_id="generic",
             query_text=full_text,
             session_id=state.get("session_id", ""),
+            limit=2,
         )
         past_context = (
-            "\n".join(f"- {b.get('content', '')[:250]}" for b in past_notes)
+            "\n".join(f"- {b.get('content', '')[:180]}" for b in past_notes)
             if past_notes
-            else "None found."
+            else "None"
         )
 
         res = await router.invoke_llm(
@@ -94,11 +103,10 @@ def build_generic_subgraph(
                 SystemMessage(content=GENERIC_GAP_FINDER_PROMPT),
                 HumanMessage(
                     content=(
-                        f"RAW INPUT:\n{full_text}\n\n"
-                        f"EXTRACTED FACTS:\n{json.dumps(facts_dict, indent=2)}\n\n"
-                        f"DETERMINISTIC 5W1H SCORE: {det_score}/100\n"
-                        f"MISSING SIGNALS: {missing_pillars}\n\n"
-                        f"SIMILAR PAST NOTES:\n{past_context}"
+                        f"RAW:{full_text}\n"
+                        f"FACTS:{compact_json(facts_dict)}\n"
+                        f"SCORE:{det_score}/100|MISSING:{compact_json(missing_pillars)}\n"
+                        f"PAST:{past_context}"
                     )
                 ),
             ],
@@ -131,7 +139,7 @@ def build_generic_subgraph(
         }
 
         session_id = state.get("session_id", "")
-        if session_id:
+        if session_id and not state.get("skip_memory_index"):
             await index_session_memory(
                 router,
                 repo,
@@ -157,6 +165,10 @@ def build_generic_subgraph(
                     provider=res.provider,
                     model=res.model,
                     duration_ms=elapsed_ms,
+                    input_tokens=res.input_tokens,
+                    output_tokens=res.output_tokens,
+                    cached_tokens=res.cached_tokens,
+                    total_tokens=res.total_tokens,
                     tools_used=tools,
                     summary=f"Clarity {blended_score}% · {len(gaps_dicts)} gaps found",
                     details={

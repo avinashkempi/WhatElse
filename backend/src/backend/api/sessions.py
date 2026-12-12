@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 from uuid import uuid4
@@ -13,6 +14,8 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from backend.agents.registry import UseCaseRegistry
+from backend.config import get_settings
+from backend.core.cache import DemoFixtureCache, ResponseCache, build_cache_key
 from backend.db.repositories import SessionRecord, SessionRepository
 
 logger = structlog.get_logger(__name__)
@@ -212,6 +215,21 @@ async def _update_thread_id(request: Request, session_id: str, new_thread_id: st
         _get_memory_store(request)[session_id].thread_id = new_thread_id
 
 
+def _get_response_cache(request: Request) -> ResponseCache:
+    cache = getattr(request.app.state, "response_cache", None)
+    if cache is None:
+        settings = get_settings()
+        demo_cache = getattr(request.app.state, "demo_cache", None) or DemoFixtureCache()
+        cache = ResponseCache(
+            getattr(request.app.state, "repo", None),
+            demo_cache=demo_cache,
+            ttl_seconds=settings.response_cache_ttl_seconds,
+        )
+        request.app.state.demo_cache = demo_cache
+        request.app.state.response_cache = cache
+    return cache
+
+
 def _extract_node_updates(chunk: Any) -> list[tuple[str, dict[str, Any]]]:
     """Normalize LangGraph stream_mode='updates' (with subgraphs=True) chunks."""
     if isinstance(chunk, tuple) and len(chunk) == 2:
@@ -227,6 +245,56 @@ def _sse_event(event: str, data: dict[str, Any]) -> dict[str, str]:
     return {"event": event, "data": json.dumps(data, default=str)}
 
 
+async def _stream_cached_snapshot(
+    request: Request,
+    session: SessionRecord,
+    snapshot: dict[str, Any],
+    *,
+    cache_source: str,
+    step_delay_ms: int = 0,
+) -> Any:
+    """Replay a cached demo or exact-match response over SSE with zero LLM calls."""
+    try:
+        use_case_id = str(snapshot.get("use_case_id") or session.use_case_id or "generic")
+        confidence = float(snapshot.get("confidence") or 1.0)
+        completeness_score = int(snapshot.get("completeness_score") or 0)
+        missing_gaps = list(snapshot.get("missing_gaps") or [])
+        agent_steps = list(snapshot.get("agent_steps") or [])
+        structured_output = dict(snapshot.get("structured_output") or {})
+
+        yield _sse_event("route", {"use_case_id": use_case_id})
+        for step in agent_steps:
+            if step_delay_ms > 0:
+                await asyncio.sleep(step_delay_ms / 1000.0)
+            yield _sse_event("agent_step", step)
+
+        structured_output["_agent_trace"] = agent_steps
+        structured_output.setdefault("_follow_ups", [])
+        structured_output["_cache_hit"] = cache_source
+
+        saved = await _save_session_record(
+            request,
+            session.id,
+            use_case_id=use_case_id,
+            confidence=confidence,
+            completeness_score=completeness_score,
+            missing_gaps=missing_gaps,
+            structured_output=structured_output,
+            status="completed",
+        )
+        logger.info(
+            "session_cache_replayed",
+            session_id=session.id,
+            use_case_id=use_case_id,
+            cache_source=cache_source,
+            tokens_saved=int(snapshot.get("tokens_used") or 0),
+        )
+        yield _sse_event("complete", {"session": saved.model_dump(mode="json")})
+    except Exception as exc:  # surface structured SSE error instead of hanging stream
+        logger.exception("cached_stream_failed", session_id=session.id, error=str(exc))
+        yield _sse_event("error", {"detail": str(exc)})
+
+
 async def _stream_graph_execution(
     request: Request,
     session: SessionRecord,
@@ -234,6 +302,8 @@ async def _stream_graph_execution(
     *,
     thread_id: str,
     follow_ups: list[str] | None = None,
+    response_cache: ResponseCache | None = None,
+    cache_key: str | None = None,
 ) -> Any:
     """Async generator yielding SSE events from a LangGraph orchestrator run."""
     graph = request.app.state.graph
@@ -248,6 +318,8 @@ async def _stream_graph_execution(
     collected_trace: list[dict[str, Any]] = []
     seen_event_ids: set[str] = set()
     interrupted_payload: dict[str, Any] | None = None
+    total_tokens_used = 0
+    cached_tokens_used = 0
 
     try:
         async for chunk in graph.astream(
@@ -287,6 +359,8 @@ async def _stream_graph_execution(
                         continue
                     if eid:
                         seen_event_ids.add(eid)
+                    total_tokens_used += int(evt.get("total_tokens") or 0)
+                    cached_tokens_used += int(evt.get("cached_tokens") or 0)
                     public_evt = _sanitize_public_trace_event(evt)
                     collected_trace.append(public_evt)
                     yield _sse_event("agent_step", public_evt)
@@ -302,6 +376,7 @@ async def _stream_graph_execution(
 
         latest_output["_agent_trace"] = collected_trace
         latest_output["_follow_ups"] = existing_follow_ups
+        latest_output.pop("_cache_hit", None)
 
         if interrupted_payload is not None:
             saved = await _save_session_record(
@@ -313,6 +388,14 @@ async def _stream_graph_execution(
                 missing_gaps=latest_gaps,
                 structured_output=latest_output,
                 status="awaiting_input",
+            )
+            logger.info(
+                "session_token_usage",
+                session_id=session.id,
+                use_case_id=latest_route,
+                status="awaiting_input",
+                total_tokens=total_tokens_used,
+                cached_tokens=cached_tokens_used,
             )
             yield _sse_event(
                 "interrupt",
@@ -333,6 +416,34 @@ async def _stream_graph_execution(
             structured_output=latest_output,
             status="completed",
         )
+        logger.info(
+            "session_token_usage",
+            session_id=session.id,
+            use_case_id=latest_route,
+            status="completed",
+            total_tokens=total_tokens_used,
+            cached_tokens=cached_tokens_used,
+        )
+        if response_cache is not None and cache_key:
+            settings = get_settings()
+            cached_output = dict(latest_output)
+            cached_output.pop("_agent_trace", None)
+            cached_output.pop("_follow_ups", None)
+            await response_cache.set(
+                cache_key=cache_key,
+                use_case_id=latest_route,
+                prompt_version=settings.cache_prompt_version,
+                model_id=f"{settings.groq_fast_model}|{settings.groq_reasoning_model}",
+                payload={
+                    "use_case_id": latest_route,
+                    "confidence": latest_conf,
+                    "completeness_score": latest_score,
+                    "missing_gaps": latest_gaps,
+                    "agent_steps": collected_trace,
+                    "structured_output": cached_output,
+                    "tokens_used": total_tokens_used,
+                },
+            )
         yield _sse_event("complete", {"session": saved.model_dump(mode="json")})
     except Exception as exc:  # surface structured SSE error instead of hanging stream
         logger.exception("agent_stream_failed", session_id=session.id, error=str(exc))
@@ -413,19 +524,81 @@ async def stream_session(
     request: Request,
     session_id: str,
     override_use_case: str | None = None,
+    use_cache: bool = True,
 ) -> EventSourceResponse:
-    """Run the Orchestrator + selected subgraph and stream SSE progress events."""
+    """Run the Orchestrator + selected subgraph (or replay cache) and stream SSE events."""
     session = await _load_session(request, session_id)
+    settings = get_settings()
+    cache = _get_response_cache(request)
+    bypass = (not use_cache) or (
+        request.headers.get("x-bypass-cache", "").strip().lower() == "true"
+    )
+    is_demo = cache.demo_cache.is_demo_transcript(session.transcript)
+
+    if not bypass and settings.enable_demo_cache:
+        demo_fixture = cache.demo_cache.match(
+            session.transcript, override_use_case=override_use_case
+        )
+        if demo_fixture is not None:
+            cache.stats.demo_hits += 1
+            cache.stats.tokens_saved += int(demo_fixture.get("tokens_used") or 0)
+            delay_ms = (
+                0
+                if settings.environment == "test"
+                else max(0, settings.demo_stream_step_delay_ms)
+            )
+            return EventSourceResponse(
+                _stream_cached_snapshot(
+                    request,
+                    session,
+                    demo_fixture,
+                    cache_source="demo",
+                    step_delay_ms=delay_ms,
+                )
+            )
+
+    cache_key: str | None = None
+    if settings.enable_response_cache:
+        model_sig = (
+            f"{settings.groq_fast_model}|{settings.groq_reasoning_model}|{settings.gemini_model}"
+        )
+        cache_key = build_cache_key(
+            prompt_version=settings.cache_prompt_version,
+            override_use_case=override_use_case,
+            model_signature=model_sig,
+            transcript=session.transcript,
+        )
+        if not bypass:
+            cached = await cache.get(cache_key)
+            if cached is not None:
+                return EventSourceResponse(
+                    _stream_cached_snapshot(
+                        request,
+                        session,
+                        cached,
+                        cache_source="response_cache",
+                    )
+                )
+            cache.stats.misses += 1
+
     graph_input: dict[str, Any] = {
         "session_id": session.id,
         "thread_id": session.thread_id,
         "transcript": session.transcript,
+        "skip_memory_index": is_demo,
     }
     if override_use_case:
         graph_input["override_use_case"] = override_use_case
 
     return EventSourceResponse(
-        _stream_graph_execution(request, session, graph_input, thread_id=session.thread_id)
+        _stream_graph_execution(
+            request,
+            session,
+            graph_input,
+            thread_id=session.thread_id,
+            response_cache=cache if (settings.enable_response_cache and not bypass) else None,
+            cache_key=cache_key,
+        )
     )
 
 
@@ -474,6 +647,8 @@ async def refine_session(
     prior_follow_ups = list((session.structured_output or {}).get("_follow_ups") or [])
     updated_follow_ups = [*prior_follow_ups, consolidated]
 
+    cache = _get_response_cache(request)
+    is_demo = cache.demo_cache.is_demo_transcript(session.transcript)
     graph_input: dict[str, Any] = {
         "session_id": session.id,
         "thread_id": new_thread_id,
@@ -482,6 +657,7 @@ async def refine_session(
         "active_use_case": session.use_case_id,
         "is_refine": True,
         "prior_output": session.structured_output or {},
+        "skip_memory_index": is_demo,
     }
     return EventSourceResponse(
         _stream_graph_execution(
@@ -512,6 +688,8 @@ async def switch_use_case(
     await _update_thread_id(request, session.id, new_thread_id)
     session = await _load_session(request, session_id)
 
+    cache = _get_response_cache(request)
+    is_demo = cache.demo_cache.is_demo_transcript(session.transcript)
     prior_follow_ups = list((session.structured_output or {}).get("_follow_ups") or [])
     graph_input = {
         "session_id": session.id,
@@ -519,6 +697,7 @@ async def switch_use_case(
         "transcript": session.transcript,
         "follow_up_answers": prior_follow_ups,
         "override_use_case": payload.use_case_id,
+        "skip_memory_index": is_demo,
     }
     return EventSourceResponse(
         _stream_graph_execution(
