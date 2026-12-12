@@ -186,4 +186,36 @@
       animation: beam-slide 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
   }
+
+  @keyframes step-settle {
+    0% {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .step-enter {
+      animation: step-settle 260ms var(--ease-tactile) both;
+    }
+
+    .rail-pulse {
+      animation: pulse-ring 1.8s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+    }
+  }
+
+  .popover-card {
+    border: 1px solid var(--border-strong);
+    border-radius: 2px;
+    background: var(--bg-elevated);
+    box-shadow: 0 8px 24px -8px rgba(26, 26, 25, 0.14);
+  }
+
+  .dark .popover-card {
+    box-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.55);
+  }
 }

@@ -8,20 +8,19 @@ export interface UseCaseMeta {
 
 export interface AgentStepEvent {
   event_id?: string;
-  agent: string;
-  label: string;
-  role?: string;
+  stage?: string;
+  title?: string;
   summary?: string;
-  tools_used?: string[];
-  duration_ms?: number;
-  details?: Record<string, unknown>;
-  provider?: string;
-  model?: string;
-  use_case_id?: string;
-  confidence?: number;
-  completeness_score?: number;
-  gaps_found?: number;
-  past_matches?: number;
+  highlights?: string[];
+  /* Legacy fallback fields for older saved sessions (never rendered as raw tech metadata) */
+  agent?: string;
+  label?: string;
+}
+
+export interface GapAnswerItem {
+  field: string;
+  question?: string;
+  answer: string;
 }
 
 export interface GapItem {
@@ -166,7 +165,7 @@ export async function synthesizeSpeech(text: string, voice = "en-IN"): Promise<B
 }
 
 export interface StreamHandlers {
-  onRoute?: (data: { use_case_id: string; confidence: number; reasoning: string }) => void;
+  onRoute?: (data: { use_case_id: string }) => void;
   onAgentStep?: (evt: AgentStepEvent) => void;
   onInterrupt?: (data: { session: SessionRecord; interrupt: InterruptPayload }) => void;
   onComplete?: (data: { session: SessionRecord }) => void;

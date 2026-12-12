@@ -230,3 +230,84 @@ def test_sessions_sse_interrupt_resume_edit_and_switch(monkeypatch):
         assert client.delete(f"/api/sessions/{session_id}").json()["deleted"] is True
 
     get_settings.cache_clear()
+
+
+def test_public_trace_strips_telemetry_and_consolidates_batched_answers(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "")
+    get_settings.cache_clear()
+    app = create_app()
+
+    with TestClient(app) as client:
+        fake_router = _FakeSSERouter()
+        app.state.router = fake_router
+        app.state.graph = build_orchestrator_graph(
+            fake_router,
+            registry=app.state.registry,
+            repo=app.state.repo,
+            checkpointer=app.state.checkpointer,
+        )
+
+        sid = client.post(
+            "/api/sessions",
+            json={"transcript": "Client wants an e-commerce site in React."},
+        ).json()["session"]["id"]
+
+        stream_res = client.post(f"/api/sessions/{sid}/stream")
+        assert stream_res.status_code == 200
+        events_1 = _parse_sse_events(stream_res.text)
+
+        route_evt = next(d for name, d in events_1 if name == "route")
+        assert route_evt == {"use_case_id": "freelancer"}
+
+        step_evts = [d for name, d in events_1 if name == "agent_step"]
+        assert len(step_evts) >= 2
+        for step in step_evts:
+            assert "provider" not in step
+            assert "model" not in step
+            assert "duration_ms" not in step
+            assert "tools_used" not in step
+            assert "details" not in step
+            assert "title" in step
+            assert "stage" in step
+
+        # Resume with batched per-gap answers in one consolidated call
+        resume_res = client.post(
+            f"/api/sessions/{sid}/resume",
+            json={
+                "answers": [
+                    {"field": "Budget", "question": "Budget?", "answer": "60k INR"},
+                    {"field": "Timeline", "question": "Timeline?", "answer": "3 weeks"},
+                ]
+            },
+        )
+        assert resume_res.status_code == 200
+        complete_data = next(
+            d for name, d in _parse_sse_events(resume_res.text) if name == "complete"
+        )
+        assert complete_data["session"]["completeness_score"] == 100
+        saved_trace = complete_data["session"]["structured_output"]["_agent_trace"]
+        assert all("provider" not in s and "model" not in s and "duration_ms" not in s for s in saved_trace)
+
+        # Empty refine fails validation cleanly
+        empty_refine = client.post(f"/api/sessions/{sid}/refine", json={"follow_up": "   "})
+        assert empty_refine.status_code == 422
+
+        # Consolidated refine with batched answers
+        refine_res = client.post(
+            f"/api/sessions/{sid}/refine",
+            json={
+                "answers": [
+                    {"field": "Revisions", "answer": "2 rounds max"},
+                ],
+                "follow_up": "Staging sign-off required",
+            },
+        )
+        assert refine_res.status_code == 200
+        refine_complete = next(
+            d for name, d in _parse_sse_events(refine_res.text) if name == "complete"
+        )
+        follow_ups = refine_complete["session"]["structured_output"]["_follow_ups"]
+        assert any("Revisions: 2 rounds max" in f for f in follow_ups)
+        assert any("Staging sign-off required" in f for f in follow_ups)
+
+    get_settings.cache_clear()

@@ -34,16 +34,124 @@ class UpdateSessionRequest(BaseModel):
     structured_output: dict[str, Any] | None = None
 
 
+class GapAnswerItem(BaseModel):
+    """Single answered missing-detail item in a consolidated review submission."""
+
+    field: str = Field(..., min_length=1, max_length=200)
+    question: str = Field(default="", max_length=1000)
+    answer: str = Field(..., min_length=1, max_length=5000)
+
+
 class ResumeSessionRequest(BaseModel):
     """Payload for POST /api/sessions/{id}/resume."""
 
     answer: str = Field(default="skip", max_length=10000)
+    answers: list[GapAnswerItem] = Field(default_factory=list)
 
 
 class RefineSessionRequest(BaseModel):
     """Payload for multi-turn follow-up refinement on an existing session."""
 
-    follow_up: str = Field(..., min_length=1, max_length=10000)
+    follow_up: str = Field(default="", max_length=10000)
+    answers: list[GapAnswerItem] = Field(default_factory=list)
+
+
+def _consolidate_answers(
+    single_text: str,
+    items: list[GapAnswerItem],
+    *,
+    default_if_empty: str = "",
+) -> str:
+    """Combine per-gap answers and an optional general note into one consolidated update."""
+    parts: list[str] = []
+    for item in items:
+        ans = item.answer.strip()
+        if ans:
+            parts.append(f"{item.field.strip()}: {ans}")
+    cleaned_single = single_text.strip()
+    if cleaned_single and not (items and cleaned_single.lower() == "skip"):
+        parts.append(cleaned_single)
+    if not parts:
+        return default_if_empty
+    return "\n".join(parts)
+
+
+_PUBLIC_STAGE_MAP: dict[str, tuple[str, str]] = {
+    "orchestrator": ("route", "Understanding your note"),
+    "freelancer_extractor": ("extract", "Capturing project details"),
+    "real_estate_extractor": ("extract", "Capturing property details"),
+    "generic_fact_extractor": ("extract", "Organizing key facts"),
+    "freelancer_gap_auditor": ("audit", "Checking for missing details"),
+    "real_estate_auditor": ("audit", "Checking legal & cost details"),
+    "generic_gap_finder": ("audit", "Finding missing details"),
+    "clarify_gate": ("clarify", "Clarification check"),
+    "freelancer_strategist": ("draft", "Preparing summary & drafts"),
+    "real_estate_strategist": ("draft", "Preparing verdict & drafts"),
+}
+
+
+def _sanitize_public_trace_event(evt: dict[str, Any]) -> dict[str, Any]:
+    """Strip internal LLM/tool/timing telemetry and return a public-safe milestone."""
+    agent_id = str(evt.get("agent") or "")
+    raw_label = str(evt.get("label") or "")
+    stage, default_title = _PUBLIC_STAGE_MAP.get(agent_id, ("progress", raw_label or "Processing"))
+
+    title = default_title
+    if agent_id == "clarify_gate":
+        if "Without Extra" in raw_label:
+            title = "Continuing with available details"
+        elif "Received" in raw_label:
+            title = "Added your clarifications"
+    elif agent_id == "orchestrator" and evt.get("manual_override"):
+        title = "Switched focus area"
+
+    highlights: list[str] = []
+    deliverables_count = evt.get("deliverables_count")
+    if isinstance(deliverables_count, int) and deliverables_count > 0:
+        highlights.append(
+            f"{deliverables_count} deliverable{'s' if deliverables_count != 1 else ''} noted"
+        )
+    category = evt.get("category")
+    if isinstance(category, str) and category.strip():
+        highlights.append(category.strip())
+    gaps_found = evt.get("gaps_found")
+    if isinstance(gaps_found, int):
+        if gaps_found == 0:
+            highlights.append("All key details covered")
+        else:
+            highlights.append(
+                f"{gaps_found} detail{'s' if gaps_found != 1 else ''} to confirm"
+            )
+    past_matches = evt.get("past_matches")
+    if isinstance(past_matches, int) and past_matches > 0:
+        highlights.append("Compared with past notes")
+
+    summary = ""
+    raw_summary = str(evt.get("summary") or "").strip()
+    if stage == "route":
+        summary = "Matched your note to the most helpful structure."
+    elif stage == "audit":
+        if isinstance(gaps_found, int) and gaps_found > 0:
+            summary = "Reviewed what you shared and highlighted a few missing pieces."
+        else:
+            summary = "Reviewed what you shared — everything looks well covered."
+    elif stage == "draft":
+        summary = "Your structured overview and follow-up messages are ready."
+    elif stage == "clarify":
+        summary = raw_summary if "Received" in raw_label else "Moving forward to prepare your brief."
+    elif raw_summary:
+        summary = raw_summary
+
+    public_evt: dict[str, Any] = {
+        "event_id": evt.get("event_id"),
+        "stage": stage,
+        "title": title,
+    }
+    if summary:
+        public_evt["summary"] = summary
+    if highlights:
+        public_evt["highlights"] = highlights
+    return public_evt
 
 
 class SwitchUseCaseRequest(BaseModel):
@@ -170,11 +278,7 @@ async def _stream_graph_execution(
                     latest_conf = float(node_out.get("route_confidence", latest_conf))
                     yield _sse_event(
                         "route",
-                        {
-                            "use_case_id": latest_route,
-                            "confidence": latest_conf,
-                            "reasoning": node_out.get("route_reasoning", ""),
-                        },
+                        {"use_case_id": latest_route},
                     )
 
                 for evt in node_out.get("agent_events") or []:
@@ -183,8 +287,9 @@ async def _stream_graph_execution(
                         continue
                     if eid:
                         seen_event_ids.add(eid)
-                    collected_trace.append(evt)
-                    yield _sse_event("agent_step", evt)
+                    public_evt = _sanitize_public_trace_event(evt)
+                    collected_trace.append(public_evt)
+                    yield _sse_event("agent_step", public_evt)
 
                 if "completeness_score" in node_out:
                     latest_score = int(node_out["completeness_score"])
@@ -330,13 +435,18 @@ async def resume_session(
     session_id: str,
     payload: ResumeSessionRequest,
 ) -> EventSourceResponse:
-    """Resume an interrupted LangGraph session with the user's clarification answer."""
+    """Resume an interrupted LangGraph session with one or more consolidated answers."""
     session = await _load_session(request, session_id)
+    consolidated = _consolidate_answers(
+        payload.answer,
+        payload.answers,
+        default_if_empty="skip",
+    )
     return EventSourceResponse(
         _stream_graph_execution(
             request,
             session,
-            Command(resume={"answer": payload.answer}),
+            Command(resume={"answer": consolidated}),
             thread_id=session.thread_id,
         )
     )
@@ -348,14 +458,21 @@ async def refine_session(
     session_id: str,
     payload: RefineSessionRequest,
 ) -> EventSourceResponse:
-    """Continue a session with a multi-turn voice/text follow-up using stored memory."""
+    """Continue a session with a consolidated voice/text follow-up using stored memory."""
+    consolidated = _consolidate_answers(payload.follow_up, payload.answers)
+    if not consolidated:
+        raise HTTPException(
+            status_code=422,
+            detail="Provide a follow-up update or at least one answered detail.",
+        )
+
     session = await _load_session(request, session_id)
     new_thread_id = f"thread-{session.id}-{uuid4().hex[:6]}"
     await _update_thread_id(request, session.id, new_thread_id)
     session = await _load_session(request, session_id)
 
     prior_follow_ups = list((session.structured_output or {}).get("_follow_ups") or [])
-    updated_follow_ups = [*prior_follow_ups, payload.follow_up.strip()]
+    updated_follow_ups = [*prior_follow_ups, consolidated]
 
     graph_input: dict[str, Any] = {
         "session_id": session.id,
