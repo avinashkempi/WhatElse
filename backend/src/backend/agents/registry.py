@@ -1,0 +1,96 @@
+"""Plugin-style use-case registry for WhatElse."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass(frozen=True)
+class UseCaseSpec:
+    """Metadata and subgraph builder for a registered use case."""
+
+    id: str
+    title: str
+    description: str
+    examples: list[str] = field(default_factory=list)
+    confidence_threshold: float = 0.75
+    build_subgraph: Callable[..., Any] | None = None
+
+
+class UseCaseRegistry:
+    """Maps use_case_id -> UseCaseSpec for dynamic routing and subgraph dispatch."""
+
+    def __init__(self) -> None:
+        self._specs: dict[str, UseCaseSpec] = {}
+
+    def register(self, spec: UseCaseSpec) -> None:
+        """Register or replace a use-case specification."""
+        self._specs[spec.id] = spec
+
+    def get(self, use_case_id: str) -> UseCaseSpec | None:
+        """Return UseCaseSpec for an ID, or None if not registered."""
+        return self._specs.get(use_case_id)
+
+    def has(self, use_case_id: str) -> bool:
+        """Return True if use_case_id is registered."""
+        return use_case_id in self._specs
+
+    def list_specs(self) -> list[UseCaseSpec]:
+        """Return all registered use-case specs."""
+        return list(self._specs.values())
+
+    def list_metadata(self) -> list[dict[str, Any]]:
+        """Return lightweight metadata descriptions for the Orchestrator prompt & UI."""
+        return [
+            {
+                "id": spec.id,
+                "title": spec.title,
+                "description": spec.description,
+                "examples": spec.examples,
+                "confidence_threshold": spec.confidence_threshold,
+            }
+            for spec in self._specs.values()
+        ]
+
+
+def build_default_registry() -> UseCaseRegistry:
+    """Create the default registry with 'freelancer' and 'generic' use cases."""
+    from backend.agents.use_cases.freelancer.graph import build_freelancer_subgraph
+    from backend.agents.use_cases.generic.graph import build_generic_subgraph
+
+    registry = UseCaseRegistry()
+    registry.register(
+        UseCaseSpec(
+            id="freelancer",
+            title="Freelancer Brief",
+            description=(
+                "Client project briefs, freelance software/design/consulting scopes, "
+                "deliverables, quotes, budgets, timelines, revision limits, or post-call recaps."
+            ),
+            examples=[
+                "Client wants an e-commerce website in 3 weeks for 50k with mobile responsiveness.",
+                "Met a startup founder who needs a brand identity and Webflow landing page.",
+            ],
+            confidence_threshold=0.75,
+            build_subgraph=build_freelancer_subgraph,
+        )
+    )
+    registry.register(
+        UseCaseSpec(
+            id="generic",
+            title="Universal Gap Finder",
+            description=(
+                "Fallback for any general spoken note, brainstorm, decision, plan, or request "
+                "that does not match a specialized domain use case."
+            ),
+            examples=[
+                "Thinking about launching a weekend podcast with two friends.",
+                "Need to organize our team offsite next month in Goa.",
+            ],
+            confidence_threshold=0.0,
+            build_subgraph=build_generic_subgraph,
+        )
+    )
+    return registry

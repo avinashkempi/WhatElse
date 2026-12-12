@@ -1,0 +1,29 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+
+# Local databases & temp uploads
+*.db
+*.db-wal
+*.db-shm
+uploads/
+tmp/
+
+# OS / IDE
+.DS_Store
+.vscode/
