@@ -125,7 +125,7 @@ export function MissingDetailCard({
                 aria-expanded={whyOpen}
                 aria-controls={tooltipId}
                 onClick={() => setWhyOpen((prev) => !prev)}
-                className="tactile-press inline-flex min-h-11 shrink-0 items-center justify-center px-2 text-xs rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                className="tactile-press inline-flex min-h-8 shrink-0 items-center justify-center rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
               >
                 Why?
               </button>
@@ -136,7 +136,7 @@ export function MissingDetailCard({
         {/* Concise Question */}
         <p className="mt-3 text-sm leading-snug text-[var(--text-primary)]">{gap.question}</p>
         {gap.why_it_matters && (
-          <p id={tooltipId} hidden={!whyOpen} className="mt-3 bg-surface p-3 text-sm leading-relaxed">
+          <p id={tooltipId} hidden={!whyOpen} className="mt-3 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs leading-relaxed text-[var(--text-muted)]">
             {gap.why_it_matters}
           </p>
         )}
@@ -145,7 +145,7 @@ export function MissingDetailCard({
       {/* Attached Answer Preview OR Inline Typing OR Record/Type Actions */}
       <div className="mt-4">
         {editingText ? (
-          <div className="space-y-2 rounded-sm border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2.5">
+          <div className="space-y-2 rounded-sm border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2.5 focus-within:border-[var(--brand)]">
             <label htmlFor={`gap-input-${tooltipId}`} className="visually-hidden">
               Answer for {gap.field}
             </label>
@@ -165,7 +165,7 @@ export function MissingDetailCard({
               }}
               placeholder={`Add details for ${gap.field.toLowerCase()}...`}
               autoFocus
-              className="w-full resize-none bg-transparent text-xs leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              className="w-full resize-none rounded-sm bg-transparent px-1 py-0.5 text-xs leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
             <div className="flex items-center justify-end gap-2">
               <button
@@ -174,14 +174,14 @@ export function MissingDetailCard({
                   setDraftText(attachedAnswer);
                   setEditingText(false);
                 }}
-                className="font-mono text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                className="inline-flex min-h-8 items-center rounded-sm px-2.5 py-1 font-mono text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={commitDraft}
-                className="tactile-press inline-flex items-center gap-1 rounded-sm bg-[var(--accent)] px-2.5 py-1 font-mono text-[11px] text-[var(--accent-fg)]"
+                className="tactile-press inline-flex min-h-8 items-center gap-1 rounded-sm bg-[var(--accent)] px-3 py-1 font-mono text-[11px] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
               >
                 <Check className="h-3 w-3" aria-hidden="true" />
                 <span>Attach</span>
@@ -200,18 +200,18 @@ export function MissingDetailCard({
                   onClick={() => setEditingText(true)}
                   disabled={disabled || isRecordingThis || isTranscribingThis}
                   aria-label={`Edit ${gap.field} answer`}
-                  className="rounded-sm p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] disabled:opacity-40"
                 >
-                  <Pencil className="h-3 w-3" aria-hidden="true" />
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={onClearAnswer}
                   disabled={disabled || isRecordingThis || isTranscribingThis}
                   aria-label={`Remove ${gap.field} answer`}
-                  className="rounded-sm p-1 text-[var(--text-muted)] hover:text-[var(--status-danger)] disabled:opacity-40"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--status-danger)] disabled:opacity-40"
                 >
-                  <X className="h-3 w-3" aria-hidden="true" />
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -246,18 +246,18 @@ export function MissingDetailCard({
               type="button"
               onClick={onToggleRecord}
               disabled={disabled || micBusyElsewhere || isTranscribingThis}
-              className={`tactile-press inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1.5 font-mono text-xs ${
+              className={`tactile-press inline-flex min-h-9 items-center gap-1.5 rounded-sm border px-3 py-1.5 font-mono text-xs ${
                 isRecordingThis
-                  ? "border-[var(--status-danger)] bg-[var(--status-danger)] text-white"
+                  ? "border-[var(--status-danger)] bg-[var(--status-danger)] text-[var(--status-danger-fg)]"
                   : "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-canvas)]"
               } disabled:opacity-40`}
             >
               {isRecordingThis ? (
                 <>
                   <span className="flex h-3 items-end gap-0.5" aria-hidden="true">
-                    <span className="eq-bar h-2.5 w-0.5 bg-white" />
-                    <span className="eq-bar h-3 w-0.5 bg-white" />
-                    <span className="eq-bar h-2 w-0.5 bg-white" />
+                    <span className="eq-bar h-2.5 w-0.5 bg-current" />
+                    <span className="eq-bar h-3 w-0.5 bg-current" />
+                    <span className="eq-bar h-2 w-0.5 bg-current" />
                   </span>
                   <Square className="h-3 w-3 fill-current" aria-hidden="true" />
                   <span>Stop</span>
@@ -276,7 +276,7 @@ export function MissingDetailCard({
               type="button"
               onClick={() => setEditingText(true)}
               disabled={disabled || isRecordingThis || isTranscribingThis}
-              className="tactile-press inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40"
+              className="tactile-press inline-flex min-h-9 items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] px-3 py-1.5 font-mono text-xs text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Type</span>

@@ -31,14 +31,20 @@ export function Review({ token }: { token: string }) {
   }, [token]);
 
   const kn = /[\u0c80-\u0cff]/.test(item?.body ?? "");
+  const validToken = /^[a-f0-9]{64}$/.test(token);
   return (
     <main className="guest">
       <header><StudioMark /><p className="eyebrow">{kn ? "ಗ್ರಾಹಕರ ಪರಿಶೀಲನೆ" : "Client review"}</p></header>
-      {error && <p role="alert">{error}</p>}
-      {!item && (busy ? <p>Loading review…</p> :
-        <button className={button} onClick={() => void submit()}>Retry</button>)}
+      {error && (
+        <div role="alert" className="mb-4 rounded-sm border border-[var(--status-danger)] bg-[var(--bg-elevated)] px-4 py-3 text-sm text-[var(--status-danger)]">
+          {error}
+        </div>
+      )}
+      {!item && (busy ? <p className="text-sm text-[var(--text-muted)]">Loading review…</p> : validToken && (
+        <button type="button" className={button} onClick={() => void submit()}>Retry</button>
+      ))}
       {item && <article className="panel guest-sheet step-enter">
-        <h1 className="font-editorial">{formatLabels[item.format]}</h1>
+        <h1 className="font-editorial">{formatLabels[item.format] ?? item.format}</h1>
         <ReviewReceipt item={item} />
         <p dir="auto" className={content}>{item.body}</p>
         {item.state === "pending" && <fieldset disabled={busy} className="guest-actions">
@@ -48,11 +54,13 @@ export function Review({ token }: { token: string }) {
               <textarea dir="auto" autoFocus className={editor} rows={4} maxLength={3000} value={note}
                 onChange={e => setNote(e.target.value)} />
             </label>
-            <button className={primary} disabled={!note.trim()} onClick={() => void submit("changes")}>{kn ? "ಅಭಿಪ್ರಾಯ ಸಲ್ಲಿಸಿ" : "Submit feedback"}</button>
-            <button className={button} onClick={() => setChanging(false)}>{kn ? "ರದ್ದುಮಾಡಿ" : "Cancel"}</button>
+            <div className="flex flex-wrap justify-end gap-3">
+              <button type="button" className={button} onClick={() => setChanging(false)}>{kn ? "ರದ್ದುಮಾಡಿ" : "Cancel"}</button>
+              <button type="button" className={primary} disabled={!note.trim()} onClick={() => void submit("changes")}>{kn ? "ಅಭಿಪ್ರಾಯ ಸಲ್ಲಿಸಿ" : "Submit feedback"}</button>
+            </div>
           </> : <div className="flex flex-wrap justify-end gap-3">
-            <button className={button} onClick={() => setChanging(true)}>{kn ? "ಬದಲಾವಣೆಗಳನ್ನು ಕೇಳಿ" : "Request changes"}</button>
-            <button className={primary} onClick={() => void submit("approved")}>{kn ? "ಅನುಮೋದಿಸಿ v" : "Approve v"}{item.version}</button>
+            <button type="button" className={button} onClick={() => setChanging(true)}>{kn ? "ಬದಲಾವಣೆಗಳನ್ನು ಕೇಳಿ" : "Request changes"}</button>
+            <button type="button" className={primary} onClick={() => void submit("approved")}>{kn ? "ಅನುಮೋದಿಸಿ v" : "Approve v"}{item.version}</button>
           </div>}
         </fieldset>}
       </article>}

@@ -81,7 +81,7 @@ export function ConsolidatedReviewBar({
         </ul>
       )}
 
-      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+      <div className="mt-3 flex flex-col gap-2.5">
         <label htmlFor="consolidated-extra-note" className="visually-hidden">
           Optional extra note or voice update
         </label>
@@ -108,55 +108,57 @@ export function ConsolidatedReviewBar({
               ? "Add any other context before updating (optional)..."
               : "Record individual cards above, or add a quick overall update here..."
           }
-          className="min-w-0 flex-1 rounded-sm border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+          className="min-h-10 w-full min-w-0 rounded-sm border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
         />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onToggleExtraRecord}
-            disabled={isStreaming || micBusyElsewhere || isTranscribingExtra}
-            className={`tactile-press inline-flex items-center gap-1.5 rounded-sm border px-3 py-2 font-mono text-xs ${
-              isRecordingExtra
-                ? "border-[var(--status-danger)] bg-[var(--status-danger)] text-white"
-                : "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-canvas)]"
-            } disabled:opacity-40`}
-          >
-            {isRecordingExtra ? (
-              <>
-                <Square className="h-3 w-3 fill-current" aria-hidden="true" />
-                <span>Stop</span>
-              </>
-            ) : isTranscribingExtra ? (
-              <span>Transcribing...</span>
-            ) : (
-              <>
-                <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Record Note</span>
-              </>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleExtraRecord}
+              disabled={isStreaming || micBusyElsewhere || isTranscribingExtra}
+              className={`tactile-press inline-flex min-h-9 items-center gap-1.5 rounded-sm border px-3 py-1.5 font-mono text-xs ${
+                isRecordingExtra
+                  ? "border-[var(--status-danger)] bg-[var(--status-danger)] text-[var(--status-danger-fg)]"
+                  : "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-canvas)]"
+              } disabled:opacity-40`}
+            >
+              {isRecordingExtra ? (
+                <>
+                  <Square className="h-3 w-3 fill-current" aria-hidden="true" />
+                  <span>Stop</span>
+                </>
+              ) : isTranscribingExtra ? (
+                <span>Transcribing...</span>
+              ) : (
+                <>
+                  <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Record Note</span>
+                </>
+              )}
+            </button>
+
+            {isInterruptMode && onSkip && (
+              <button
+                type="button"
+                disabled={isStreaming}
+                onClick={onSkip}
+                className="inline-flex min-h-9 items-center rounded-sm border border-[var(--border-subtle)] px-3 py-1.5 font-mono text-xs text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40"
+              >
+                Skip for now
+              </button>
             )}
-          </button>
+          </div>
 
           <button
             type="button"
             disabled={!hasAnything || isStreaming || isRecordingExtra || isTranscribingExtra}
             onClick={onSubmitConsolidated}
-            className="tactile-press inline-flex items-center gap-1.5 rounded-sm bg-[var(--accent)] px-3.5 py-2 text-xs font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
+            className="tactile-press inline-flex min-h-9 items-center gap-1.5 rounded-sm bg-[var(--accent)] px-4 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
           >
             <Send className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Review &amp; Update</span>
           </button>
-
-          {isInterruptMode && onSkip && (
-            <button
-              type="button"
-              disabled={isStreaming}
-              onClick={onSkip}
-              className="rounded-sm border border-[var(--border-subtle)] px-3 py-2 font-mono text-xs text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40"
-            >
-              Skip for now
-            </button>
-          )}
         </div>
       </div>
     </section>

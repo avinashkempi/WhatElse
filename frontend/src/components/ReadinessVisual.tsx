@@ -198,7 +198,7 @@ export function ReadinessVisual({
         </div>
 
         {/* Icon Pillar Cards */}
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(118px,1fr))]">
           {pillarStates.map((pillar) => {
             const Icon = pillar.icon;
             return (
@@ -230,7 +230,7 @@ export function ReadinessVisual({
 
       {/* Domain Snapshot Cards (Icon-led, minimal numbers) */}
       {useCaseId === "freelancer" && (
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-2.5 sm:grid-cols-2">
           {[
             {
               label: "Timeline",
@@ -318,7 +318,7 @@ export function ReadinessVisual({
       )}
 
       {useCaseId === "real_estate" && (
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-2.5 sm:grid-cols-2">
           {[
             {
               label: "Property",

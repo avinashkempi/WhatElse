@@ -34,25 +34,25 @@ export function CopyButton({ text, label, ariaLabel }: CopyButtonProps) {
     }, 2000);
   };
 
+  const copied = status.startsWith("Copied");
+  const failed = status.startsWith("Copy failed");
+
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex items-center">
       <button
         type="button"
         onClick={handleCopy}
         aria-label={ariaLabel}
-        className="tactile-press inline-flex min-h-7 items-center gap-1.5 rounded-sm border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
+        className="review-button compact tactile-press"
       >
-        {status.startsWith("Copied") ? (
+        {copied ? (
           <Check className="h-3.5 w-3.5 text-[var(--status-success)]" aria-hidden="true" />
         ) : (
           <Copy className="h-3.5 w-3.5" aria-hidden="true" />
         )}
-        <span>{label}</span>
+        <span>{copied ? "Copied" : failed ? "Copy failed" : label}</span>
       </button>
-      <span
-        role="status"
-        className="font-mono text-[11px] text-[var(--text-muted)]"
-      >
+      <span role="status" className="visually-hidden">
         {status}
       </span>
     </span>

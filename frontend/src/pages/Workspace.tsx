@@ -600,35 +600,36 @@ export function Workspace() {
       </div>
 
       {/* Compact Top Navigation */}
-      <header className="app-bar border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
+      <header className="border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               disabled={isStreaming || voice.isRecording || voice.isTranscribing}
               onClick={handleResetSession}
-              className="font-editorial text-2xl tracking-tight"
+              className="tactile-press inline-flex min-h-10 items-center rounded-sm py-1 text-left"
             >
               <StudioMark />
             </button>
-            <span className="hidden items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)] sm:inline-flex">
+            <span className="hidden items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)] sm:inline-flex">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   backendReady ? "bg-[var(--status-success)]" : "bg-[var(--status-warning)]"
                 }`}
+                aria-hidden="true"
               />
               <span>{backendReady ? "Ready" : "Connecting"}</span>
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {activeSession && (
               <button
                 type="button"
                 aria-label="New brief"
                 disabled={isStreaming || voice.isRecording || voice.isTranscribing}
                 onClick={handleResetSession}
-                className="tactile-press inline-flex items-center gap-1 rounded-sm border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
+                className="tactile-press inline-flex min-h-10 items-center gap-1.5 rounded-sm border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 font-mono text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface)] disabled:opacity-45"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="new-brief-label">New brief</span>
@@ -641,8 +642,10 @@ export function Workspace() {
                 historyDialog.current?.showModal();
                 void listSessions().then(setRecentSessions).catch(() => setHistoryError("Unable to refresh history."));
               }}
-              aria-label="History" aria-haspopup="dialog" disabled={isStreaming || voice.isRecording || voice.isTranscribing}
-              className="tactile-press inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+              aria-label="History"
+              aria-haspopup="dialog"
+              disabled={isStreaming || voice.isRecording || voice.isTranscribing}
+              className="tactile-press inline-flex min-h-10 items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 font-mono text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface)] disabled:opacity-45"
             >
               <History className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">History</span>
@@ -651,7 +654,7 @@ export function Workspace() {
               type="button"
               onClick={toggleTheme}
               aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
-              className="tactile-press inline-flex h-8 w-8 items-center justify-center rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+              className="tactile-press inline-flex h-10 w-10 items-center justify-center rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface)]"
             >
               {isDark ? (
                 <Sun className="h-4 w-4" aria-hidden="true" />
@@ -663,7 +666,8 @@ export function Workspace() {
         </div>
 
         {wakingBackend && !backendReady && (
-          <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 text-center font-mono text-xs text-[var(--status-warning)]">
+          <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 text-center font-mono text-xs text-[var(--text-primary)]">
+            <span className="mr-2 inline-block h-1.5 w-1.5 rounded-full bg-[var(--status-warning)] align-middle" aria-hidden="true" />
             Starting workspace... the first request may take a moment.
           </div>
         )}
@@ -671,21 +675,46 @@ export function Workspace() {
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         {/* Saved Sessions Drawer */}
-        <dialog ref={historyDialog} className="history-drawer" aria-labelledby="history-title"
-          onClick={event => {
-            if (event.target === event.currentTarget && event.clientX < event.currentTarget.getBoundingClientRect().left) {
-              event.currentTarget.close();
-            }
-          }}>
-            <header>
-              <h2 className="font-editorial" id="history-title">Saved briefs</h2>
-              <button type="button" aria-label="Close history" onClick={() => historyDialog.current?.close()}>
-                <X size={20} />
-              </button>
-            </header>
-            {historyError && <p role="alert">{historyError}</p>}
+        <dialog
+          ref={historyDialog}
+          {...({ closedby: "any" } as Record<string, string>)}
+          className="history-drawer"
+          aria-labelledby="history-title"
+          onClick={(event) => {
+            if ("closedBy" in HTMLDialogElement.prototype) return;
+            const dialog = event.currentTarget;
+            if (event.target !== dialog) return;
+            const rect = dialog.getBoundingClientRect();
+            const inDialog =
+              rect.top <= event.clientY &&
+              event.clientY <= rect.top + rect.height &&
+              rect.left <= event.clientX &&
+              event.clientX <= rect.left + rect.width;
+            if (!inDialog) dialog.close();
+          }}
+        >
+          <header>
+            <h2 className="font-editorial" id="history-title">Saved briefs</h2>
+            <button
+              type="button"
+              aria-label="Close history"
+              onClick={() => historyDialog.current?.close()}
+              className="tactile-press inline-flex h-10 w-10 items-center justify-center rounded-sm border border-[var(--border-subtle)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </header>
+          <div className="history-drawer-body">
+            {historyError && (
+              <p
+                role="alert"
+                className="mb-3 rounded-sm border border-[var(--status-danger)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--status-danger)]"
+              >
+                {historyError}
+              </p>
+            )}
             {recentSessions.length === 0 ? (
-              <p className="text-sm text-[var(--text-muted)]">No saved briefs yet.</p>
+              <p className="py-6 text-sm text-[var(--text-muted)]">No saved briefs yet.</p>
             ) : (
               <ul className="divide-y divide-[var(--border-subtle)]">
                 {recentSessions.map((sess) => {
@@ -693,30 +722,41 @@ export function Workspace() {
                     useCases.find((u) => u.id === sess.use_case_id)?.title || sess.use_case_id;
                   const decisions = Object.entries(sess.review_states ?? {});
                   return (
-                    <li key={sess.id} className="flex items-center justify-between gap-3 py-2.5">
+                    <li key={sess.id} className="flex items-start justify-between gap-3 py-4">
                       <button
                         type="button"
                         onClick={() => handleLoadSession(sess)}
-                        className="min-w-0 flex-1 text-left"
+                        className="min-w-0 flex-1 rounded-sm py-0.5 text-left"
                       >
                         <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                           <span>{ucTitle}</span>
-                          {sess.updated_at && <time dateTime={sess.updated_at}>{new Date(sess.updated_at).toLocaleDateString()}</time>}
+                          {sess.updated_at && (
+                            <time dateTime={sess.updated_at}>
+                              {new Date(sess.updated_at).toLocaleDateString()}
+                            </time>
+                          )}
                         </div>
-                        <p className="mt-0.5 truncate text-sm text-[var(--text-primary)]">
-                          {sess.language_context?.conversation_language && <strong>{languageName(sess.language_context.conversation_language)} · </strong>}<bdi>{sess.transcript}</bdi>
+                        <p className="truncate text-sm text-[var(--text-primary)]">
+                          {sess.language_context?.conversation_language && (
+                            <strong>{languageName(sess.language_context.conversation_language)} · </strong>
+                          )}
+                          <bdi>{sess.transcript}</bdi>
                         </p>
-                        {decisions.length > 0 && <div className="history-decisions">
-                          {decisions.map(([format, state]) => (
-                            <span key={format} data-state={state}>{formatLabels[format as ReviewFormat]} · {stateLabels[state]}</span>
-                          ))}
-                        </div>}
+                        {decisions.length > 0 && (
+                          <div className="history-decisions">
+                            {decisions.map(([format, state]) => (
+                              <span key={format} data-state={state}>
+                                {formatLabels[format as ReviewFormat]} · {stateLabels[state]}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteSession(sess.id)}
                         aria-label={`Delete brief ${sess.id}`}
-                        className="p-1.5 text-[var(--text-muted)] hover:text-[var(--status-danger)]"
+                        className="tactile-press inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-sm text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--status-danger)]"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -725,22 +765,23 @@ export function Workspace() {
                 })}
               </ul>
             )}
+          </div>
         </dialog>
 
         {/* Error Alert */}
         {combinedError && (
           <div
             role="alert"
-            className="mb-5 flex items-center justify-between rounded-sm border border-[var(--status-danger)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm text-[var(--status-danger)]"
+            className="mb-5 flex items-center justify-between gap-3 rounded-sm border border-[var(--status-danger)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm text-[var(--status-danger)]"
           >
-            <span>{combinedError}</span>
+            <span className="min-w-0">{combinedError}</span>
             <button
               type="button"
               onClick={() => {
                 setErrorBanner(null);
                 voice.clearError();
               }}
-              className="font-mono text-xs underline"
+              className="shrink-0 rounded-sm px-2.5 py-1 font-mono text-xs underline hover:bg-[var(--bg-surface)]"
             >
               Dismiss
             </button>
@@ -756,62 +797,79 @@ export function Workspace() {
               <div className="studio-grid capture">
                 <div className="mic-stage">
                   <Waveform recording={isHeroRecording} />
-                {isHeroRecording && (
-                  <span
-                    aria-hidden="true"
-                    className="mic-pulse-ring absolute h-24 w-24 rounded-full border border-[var(--status-danger)]"
-                  />
-                )}
-                <button
-                  type="button"
-                  onClick={handleHeroMicToggle}
-                  disabled={voice.isTranscribing || isStreaming}
-                  aria-label={isHeroRecording ? "Stop recording" : "Tap to speak"}
-                  className={`record-button tactile-press relative flex h-24 w-24 items-center justify-center rounded-full border transition-colors ${
-                    isHeroRecording
-                      ? "border-[var(--status-danger)] bg-[var(--status-danger)] text-white"
-                      : "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
-                  } disabled:opacity-50`}
-                >
-                  {isHeroRecording ? (
-                    <Square className="h-8 w-8 fill-current" aria-hidden="true" />
-                  ) : (
-                    <Mic className="h-9 w-9" aria-hidden="true" />
+                  {isHeroRecording && (
+                    <span
+                      aria-hidden="true"
+                      className="mic-pulse-ring absolute h-24 w-24 rounded-full border border-[var(--status-danger)]"
+                    />
                   )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleHeroMicToggle}
+                    disabled={voice.isTranscribing || isStreaming}
+                    aria-label={isHeroRecording ? "Stop recording" : "Tap to speak"}
+                    className={`record-button tactile-press relative flex h-24 w-24 items-center justify-center rounded-full border transition-colors ${
+                      isHeroRecording
+                        ? "border-[var(--status-danger)] bg-[var(--status-danger)] text-[var(--status-danger-fg)]"
+                        : "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+                    } disabled:opacity-50`}
+                  >
+                    {isHeroRecording ? (
+                      <Square className="h-8 w-8 fill-current" aria-hidden="true" />
+                    ) : (
+                      <Mic className="h-9 w-9" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+
+                <div className="capture-label" role="status">
+                  {isHeroRecording ? (
+                    <>
+                      <span className="flex h-4 items-end gap-0.5" aria-hidden="true">
+                        <span className="eq-bar h-3.5 w-1 bg-[var(--status-danger)]" />
+                        <span className="eq-bar h-4 w-1 bg-[var(--status-danger)]" />
+                        <span className="eq-bar h-2.5 w-1 bg-[var(--status-danger)]" />
+                        <span className="eq-bar h-4 w-1 bg-[var(--status-danger)]" />
+                        <span className="eq-bar h-3 w-1 bg-[var(--status-danger)]" />
+                      </span>
+                      <span className="text-[var(--status-danger)]">
+                        Recording {formatDuration(voice.durationSec)} — tap to finish
+                      </span>
+                    </>
+                  ) : isHeroTranscribing ? (
+                    <span>Listening and transcribing...</span>
+                  ) : (
+                    <span>{kn ? "ರೆಕಾರ್ಡ್ ಮಾಡಲು ಒತ್ತಿ" : "Tap to record"}</span>
+                  )}
+                </div>
               </div>
 
-              <div className="capture-label" role="status">
-                {isHeroRecording ? (
-                  <>
-                    <span className="flex h-4 items-end gap-0.5" aria-hidden="true">
-                      <span className="eq-bar h-3.5 w-1 bg-[var(--status-danger)]" />
-                      <span className="eq-bar h-4 w-1 bg-[var(--status-danger)]" />
-                      <span className="eq-bar h-2.5 w-1 bg-[var(--status-danger)]" />
-                      <span className="eq-bar h-4 w-1 bg-[var(--status-danger)]" />
-                      <span className="eq-bar h-3 w-1 bg-[var(--status-danger)]" />
-                    </span>
-                    <span className="text-[var(--status-danger)]">
-                      Recording {formatDuration(voice.durationSec)} — tap to finish
-                    </span>
-                  </>
-                ) : isHeroTranscribing ? (
-                  <span>Listening and transcribing...</span>
-                ) : (
-                  <span>{kn ? "ರೆಕಾರ್ಡ್ ಮಾಡಲು ಒತ್ತಿ" : "Tap to record"}</span>
-                )}
+              <div className="intake-controls">
+                <LanguageControls
+                  languages={languages}
+                  input={inputLanguage}
+                  output={outputLanguage}
+                  onInput={setInputLanguage}
+                  onOutput={setOutputLanguage}
+                  disabled={voice.isRecording || voice.isTranscribing || isStreaming}
+                />
+                {["auto", "kn-IN", "en-IN"].includes(inputLanguage) &&
+                  ["auto", "kn-IN", "en-IN"].includes(outputLanguage) && (
+                    <div className="flex justify-center border-t border-[var(--border-subtle)] px-4 py-2">
+                      <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+                        <input
+                          type="checkbox"
+                          checked={compact}
+                          disabled={isStreaming || voice.isRecording || voice.isTranscribing}
+                          onChange={(e) => setCompact(e.target.checked)}
+                          className="h-4 w-4 rounded-sm"
+                        />
+                        <span>{kn ? "ತ್ವರಿತ ಸಾರಾಂಶ · ಕನ್ನಡ / English" : "Quick brief · Kannada & English"}</span>
+                      </label>
+                    </div>
+                  )}
               </div>
 
-              </div>
-              <LanguageControls languages={languages} input={inputLanguage} output={outputLanguage}
-                onInput={setInputLanguage} onOutput={setOutputLanguage}
-                disabled={voice.isRecording || voice.isTranscribing || isStreaming} />
-              {["auto", "kn-IN", "en-IN"].includes(inputLanguage) && ["auto", "kn-IN", "en-IN"].includes(outputLanguage) &&
-                <label className="flex justify-center items-center gap-2 pb-3 text-sm text-ink-muted">
-                  <input type="checkbox" checked={compact} disabled={isStreaming || voice.isRecording || voice.isTranscribing}
-                    onChange={e => setCompact(e.target.checked)} />
-                  {kn ? "ತ್ವರಿತ ಸಾರಾಂಶ · ಕನ್ನಡ / English" : "Quick brief · Kannada & English"}
-                </label>}
               <form onSubmit={handleQuickSubmit} className="composer">
                 <label htmlFor="quick-note-input" className="visually-hidden">
                   Or type or paste a spoken note
@@ -824,7 +882,7 @@ export function Workspace() {
                   dir="auto"
                   placeholder={kn ? "ನಿಮ್ಮ ಟಿಪ್ಪಣಿ ಇಲ್ಲಿ ಬರೆಯಿರಿ…" : "Or type or paste a note…"}
                   disabled={isStreaming || voice.isRecording || voice.isTranscribing}
-                  className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                  className="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                 />
                 <input
                   ref={fileInputRef}
@@ -833,33 +891,42 @@ export function Workspace() {
                   onChange={handleFileUpload}
                   className="hidden"
                 />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isStreaming || voice.isTranscribing || voice.isRecording}
-                  aria-label={kn ? "ಆಡಿಯೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ" : "Upload audio clip"}
-                  className="tactile-press inline-flex items-center gap-1 rounded-sm border border-[var(--border-subtle)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-                >
-                  <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{kn ? "ಆಡಿಯೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ" : "Upload audio"}</span>
-                </button>
-                <button
-                  type="submit"
-                  disabled={!quickInput.trim() || isStreaming || voice.isRecording || voice.isTranscribing}
-                  aria-label={kn ? "ವಿಶ್ಲೇಷಿಸಿ" : "Analyze text note"}
-                  className="tactile-press inline-flex items-center gap-1 rounded-sm bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
-                >
-                  <span>{kn ? "ವಿಶ್ಲೇಷಿಸಿ" : "Analyze"}</span>
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
+                <div className="flex shrink-0 items-center gap-2 max-[740px]:w-full max-[740px]:justify-between">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isStreaming || voice.isTranscribing || voice.isRecording}
+                    aria-label={kn ? "ಆಡಿಯೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ" : "Upload audio clip"}
+                    className="tactile-press inline-flex min-h-10 items-center gap-1.5 rounded-sm border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface)] disabled:opacity-45"
+                  >
+                    <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{kn ? "ಆಡಿಯೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ" : "Upload audio"}</span>
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!quickInput.trim() || isStreaming || voice.isRecording || voice.isTranscribing}
+                    aria-label={kn ? "ವಿಶ್ಲೇಷಿಸಿ" : "Analyze text note"}
+                    className="tactile-press inline-flex min-h-10 items-center gap-1.5 rounded-sm bg-[var(--accent)] px-4 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
+                  >
+                    <span>{kn ? "ವಿಶ್ಲೇಷಿಸಿ" : "Analyze"}</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               </form>
             </div>
             <div className="example-heading">
               <h2>{demoLiveMode ? "Live examples · uses API credits" : "Saved examples · original language"}</h2>
-              <button type="button" role="switch" aria-checked={demoLiveMode} disabled={isStreaming}
-                onClick={() => setDemoLiveMode(prev => !prev)}
-                title="Live mode processes examples again instead of using saved results">
-                Live mode <span aria-hidden="true" />
+              <button
+                type="button"
+                role="switch"
+                aria-checked={demoLiveMode}
+                disabled={isStreaming}
+                onClick={() => setDemoLiveMode((prev) => !prev)}
+                className="live-switch"
+                title="Live mode processes examples again instead of using saved results"
+              >
+                <span>Live mode</span>
+                <span className="live-switch-track" aria-hidden="true" />
               </button>
             </div>
             <div className="examples">
@@ -873,7 +940,7 @@ export function Workspace() {
                   disabled={isStreaming || voice.isRecording || voice.isTranscribing}
                   onClick={() => runTranscriptPipeline(DEMO_SAMPLES[id], undefined, { bypassCache: demoLiveMode, demo: !demoLiveMode })}>
                   <Icon size={23} strokeWidth={1.55} aria-hidden="true" />
-                  <span><strong>{example}</strong><small>{title}</small></span>
+                  <span className="min-w-0"><strong>{example}</strong><small>{title}</small></span>
                   <ArrowUpRight size={17} aria-hidden="true" />
                 </button>
               ))}
@@ -882,51 +949,109 @@ export function Workspace() {
         ) : (
           <div className="studio-layout step-enter">
             <div className="studio-heading">
-              {conversation && <p role="status" className="text-sm text-ink-muted">
-                {context?.source === "manual" ? "Conversation" : "Detected"} · {languageName(conversation)}
-                {drafts !== conversation && <> · Drafts in {languageName(drafts)}</>}
-              </p>}
-              <p className="eyebrow">{isStreaming ? "Working on your note" : interruptData ? "Quick check-in" : "Your workspace"}</p>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <p className="eyebrow">{isStreaming ? "Working on your note" : interruptData ? "Quick check-in" : "Your workspace"}</p>
+                {conversation && (
+                  <p className="font-mono text-[11px] text-[var(--text-muted)]">
+                    {context?.source === "manual" ? "Conversation" : "Detected"} · {languageName(conversation)}
+                    {drafts !== conversation && <> · Drafts in {languageName(drafts)}</>}
+                  </p>
+                )}
+              </div>
               <h1 className="font-editorial">{activeUseCaseId === "freelancer" ? (inKannada ? "ಯೋಜನೆಯ ವಿವರ" : "Project brief") :
                 activeUseCaseId === "real_estate" ? (inKannada ? "ಆಸ್ತಿ ಭೇಟಿ" : "Property visit") : (inKannada ? "ಯೋಜನೆಯ ಸಾರಾಂಶ" : "Idea brief")}</h1>
             </div>
             <div className="studio-document">
-              {brief && !isStreaming && <div className="flex flex-wrap items-center gap-2 mb-3">
-                <span className="text-sm text-ink-muted">{inKannada ? "ಸಾರಾಂಶ" : "Summary"} · v{brief.version}</span>
-                {["kn-IN", "en-IN"].map(lang => <button key={lang} type="button"
-                  aria-pressed={drafts === lang} className={drafts === lang ? "review-button primary" : "review-button"}
-                  disabled={presenting || drafts === lang} onClick={() => void changePresentation(lang)}>
-                  {lang === "kn-IN" ? "ಕನ್ನಡ" : "English"}
-                </button>)}
-                {presenting && <span role="status">{inKannada ? "ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ…" : "Preparing…"}</span>}
-                {!!output._translation_pending && <p role="alert">ಕನ್ನಡ ಅನುವಾದ ಲಭ್ಯವಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು ಕನ್ನಡ ಆಯ್ಕೆಮಾಡಿ.</p>}
-              </div>}
-              {!brief && conversation && <details className="text-sm">
-                <summary>{inKannada ? "ಭಾಷೆ ಬದಲಿಸಿ" : "Change language"}</summary>
-                <p>Start a new brief with the original note. Your existing drafts and updates stay in history.</p>
-                <button type="button" disabled={isStreaming || voice.isRecording || voice.isTranscribing}
-                  className="review-button mt-2" onClick={() => {
-                    setQuickInput(activeSession.transcript);
-                    setInputLanguage(conversation);
-                    setOutputLanguage(context?.match_output ? "auto" : drafts || "auto");
-                    handleResetSession();
-                  }}>Review note and languages</button>
-              </details>}
-              {isStreaming && <div className="panel p-6" role="status">
-                <h2 className="font-editorial text-3xl">{agentSteps.at(-1)?.title || "Preparing your brief…"}</h2>
-                <p lang={preview ? "en-IN" : conversation} dir="auto" className="mt-3 text-sm text-ink-muted">{preview || activeSession.transcript}</p>
-                <div className="flex items-center gap-3 mt-3">
-                  <span className="text-sm text-ink-muted">{formatDuration(seconds)}</span>
-                  <button type="button" className="review-button" onClick={() => run.current?.abort(new Error("Analysis stopped. Your saved note is available."))}>
-                    {inKannada ? "ನಿಲ್ಲಿಸಿ" : "Stop analysis"}
-                  </button>
+              {brief && !isStreaming && (
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2">
+                  <span className="font-mono text-xs text-[var(--text-muted)]">
+                    {inKannada ? "ಸಾರಾಂಶ" : "Summary"} · v{brief.version}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {["kn-IN", "en-IN"].map((lang) => (
+                      <button
+                        key={lang}
+                        type="button"
+                        aria-pressed={drafts === lang}
+                        className={drafts === lang ? "review-button compact primary" : "review-button compact"}
+                        disabled={presenting || drafts === lang}
+                        onClick={() => void changePresentation(lang)}
+                      >
+                        {lang === "kn-IN" ? "ಕನ್ನಡ" : "English"}
+                      </button>
+                    ))}
+                    {presenting && (
+                      <span role="status" className="font-mono text-xs text-[var(--text-muted)]">
+                        {inKannada ? "ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ…" : "Preparing…"}
+                      </span>
+                    )}
+                  </div>
+                  {!!output._translation_pending && (
+                    <p
+                      role="alert"
+                      className="w-full rounded-sm border border-[var(--status-warning)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--status-warning)]"
+                    >
+                      ಕನ್ನಡ ಅನುವಾದ ಲಭ್ಯವಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು ಕನ್ನಡ ಆಯ್ಕೆಮಾಡಿ.
+                    </p>
+                  )}
                 </div>
-              </div>}
+              )}
+              {!brief && conversation && (
+                <details className="disclosure-card mb-3">
+                  <summary>
+                    <span>{inKannada ? "ಭಾಷೆ ಬದಲಿಸಿ" : "Change language"}</span>
+                    <ChevronDown size={15} aria-hidden="true" />
+                  </summary>
+                  <div className="text-sm text-[var(--text-muted)]">
+                    <p>Start a new brief with the original note. Your existing drafts and updates stay in history.</p>
+                    <button
+                      type="button"
+                      disabled={isStreaming || voice.isRecording || voice.isTranscribing}
+                      className="review-button compact mt-3"
+                      onClick={() => {
+                        setQuickInput(activeSession.transcript);
+                        setInputLanguage(conversation);
+                        setOutputLanguage(context?.match_output ? "auto" : drafts || "auto");
+                        handleResetSession();
+                      }}
+                    >
+                      Review note and languages
+                    </button>
+                  </div>
+                </details>
+              )}
+              {isStreaming && (
+                <div className="panel p-6" role="status">
+                  <div className="relative mb-4 h-0.5 overflow-hidden rounded-full bg-[var(--border-subtle)]">
+                    <div className="api-beam h-full w-2/5 rounded-full bg-[var(--brand)]" />
+                  </div>
+                  <h2 className="font-editorial text-3xl">{agentSteps.at(-1)?.title || "Preparing your brief…"}</h2>
+                  <p lang={preview ? "en-IN" : conversation} dir="auto" className="mt-3 text-sm leading-relaxed text-[var(--text-muted)]">
+                    {preview || activeSession.transcript}
+                  </p>
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                      {formatDuration(seconds)}
+                    </span>
+                    <button
+                      type="button"
+                      className="review-button compact"
+                      onClick={() => run.current?.abort(new Error("Analysis stopped. Your saved note is available."))}
+                    >
+                      {inKannada ? "ನಿಲ್ಲಿಸಿ" : "Stop analysis"}
+                    </button>
+                  </div>
+                </div>
+              )}
               {!isStreaming && !interruptData && (activeSession.status !== "completed" || !Object.keys(output).length) && (
                 <section className="panel grid gap-4 p-6">
                   <h2 className="font-editorial text-3xl">Your note is saved</h2>
-                  <p lang={conversation} dir="auto">{activeSession.transcript}</p>
-                  <button className="review-button primary" onClick={() => void retryAnalysis()}>Analyze note</button>
+                  <p lang={conversation} dir="auto" className="text-sm leading-relaxed text-[var(--text-muted)]">{activeSession.transcript}</p>
+                  <div>
+                    <button type="button" className="review-button primary" onClick={() => void retryAnalysis()}>
+                      Analyze note
+                    </button>
+                  </div>
                 </section>
               )}
               {/* Interrupt Clarification Flow (Unified Per-Gap Cards + Consolidated Review) */}
@@ -1049,26 +1174,30 @@ export function Workspace() {
                           role="tab"
                           id={`tab-${tab.id}`}
                           aria-selected={selected}
-                          onClick={() => setActiveTab(tab.id)}
+                          onClick={(e) => {
+                            setActiveTab(tab.id);
+                            e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+                          }}
                           tabIndex={selected ? 0 : -1}
                           onKeyDown={(e) => {
-                            const delta = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-                            if (!delta) return;
+                            let nextIdx = -1;
+                            if (e.key === "ArrowRight") nextIdx = (tIdx + 1) % allTabs.length;
+                            else if (e.key === "ArrowLeft") nextIdx = (tIdx - 1 + allTabs.length) % allTabs.length;
+                            else if (e.key === "Home") nextIdx = 0;
+                            else if (e.key === "End") nextIdx = allTabs.length - 1;
+                            if (nextIdx === -1) return;
                             e.preventDefault();
-                            const next = allTabs[(tIdx + delta + allTabs.length) % allTabs.length].id;
+                            const next = allTabs[nextIdx].id;
                             setActiveTab(next);
-                            document.getElementById("tab-" + next)?.focus();
+                            const el = document.getElementById("tab-" + next);
+                            el?.focus();
+                            el?.scrollIntoView({ block: "nearest", inline: "nearest" });
                           }}
-                          className={`relative inline-flex items-center gap-2 px-3 py-3 font-mono text-xs transition-colors ${
-                            selected
-                              ? "border-b-2 border-[var(--accent)] font-semibold text-[var(--text-primary)]"
-                              : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                          }`}
                         >
                           <span>{tab.label}</span>
                           {"hasDot" in tab && tab.hasDot && (
                             <span
-                              aria-label="Items need attention"
+                              aria-hidden="true"
                               className="h-1.5 w-1.5 rounded-full bg-[var(--status-warning)]"
                             />
                           )}
@@ -1082,7 +1211,7 @@ export function Workspace() {
                     role="tabpanel"
                     aria-labelledby="tab-overview"
                     hidden={activeTab !== "overview"}
-                    className="space-y-5 p-5"
+                    className="space-y-5 p-4 sm:p-6"
                   >
                     <div>
                       <h2 className="font-editorial text-2xl">
@@ -1109,21 +1238,40 @@ export function Workspace() {
                     </div>
 
                     {/* Visual Coverage & Domain Charts */}
-                    {brief && <div className="flex flex-wrap gap-2">
-                      <button className="review-button primary" onClick={() => setActiveTab("gaps")}>
-                        {inKannada ? "ವಿವರ ಸೇರಿಸಿ ಅಥವಾ ಬದಲಿಸಿ" : "Add or correct details"} · {gapsList.length}
-                      </button>
-                      <button className="review-button" onClick={() => setActiveTab("followups")}>
-                        {inKannada ? "ಕರಡು ರಚಿಸಿ" : "Prepare a draft"}
-                      </button>
-                    </div>}
-                    {brief && brief.version > 1 && <details className="text-sm">
-                      <summary>{inKannada ? "ಬದಲಾವಣೆಗಳು" : "Change history"} · English</summary>
-                      {brief.history.map((turn, index) => <div className="mt-2" key={index}>
-                        <strong>v{index + 1}</strong>
-                        {Object.entries(turn).map(([key, item]) => <p key={key}>{key.replaceAll("_", " ")} · {item.status} · {item.value}</p>)}
-                      </div>)}
-                    </details>}
+                    {brief && (
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" className="review-button compact primary" onClick={() => setActiveTab("gaps")}>
+                          {inKannada ? "ವಿವರ ಸೇರಿಸಿ ಅಥವಾ ಬದಲಿಸಿ" : "Add or correct details"} · {gapsList.length}
+                        </button>
+                        <button type="button" className="review-button compact" onClick={() => setActiveTab("followups")}>
+                          {inKannada ? "ಕರಡು ರಚಿಸಿ" : "Prepare a draft"}
+                        </button>
+                      </div>
+                    )}
+                    {brief && brief.version > 1 && (
+                      <details className="disclosure-card">
+                        <summary>
+                          <span>{inKannada ? "ಬದಲಾವಣೆಗಳು" : "Change history"} · English</span>
+                          <ChevronDown size={15} aria-hidden="true" />
+                        </summary>
+                        <div className="grid gap-3 text-sm">
+                          {brief.history.map((turn, index) => (
+                            <div key={index} className="space-y-1">
+                              <div className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
+                                v{index + 1}
+                              </div>
+                              {Object.entries(turn).map(([key, item]) => (
+                                <p key={key} className="text-xs leading-relaxed text-[var(--text-primary)]">
+                                  <span className="font-medium capitalize">{key.replaceAll("_", " ")}</span>
+                                  <span className="text-[var(--text-muted)]"> · {item.status} · </span>
+                                  {item.value}
+                                </p>
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    )}
                     <ReadinessVisual
                       useCaseId={activeUseCaseId}
                       score={activeSession.completeness_score}
@@ -1234,7 +1382,7 @@ export function Workspace() {
                     role="tabpanel"
                     aria-labelledby="tab-gaps"
                     hidden={activeTab !== "gaps"}
-                    className="space-y-5 p-5"
+                    className="space-y-5 p-4 sm:p-6"
                   >
                     {gapsList.length === 0 ? (
                       <div className="flex flex-col items-center justify-center rounded-sm border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-8 text-center">
@@ -1335,13 +1483,24 @@ export function Workspace() {
                     hidden={activeTab !== "followups"}
                     className="draft-panel"
                   >
-                    {brief && <div className="flex flex-wrap gap-2 p-4">
-                      {(["whatsapp", "email", "note"] as const).map(format =>
-                        <button key={format} className="review-button" disabled={presenting}
-                          onClick={() => void changePresentation(drafts || "en-IN", format)}>
-                          {inKannada ? "ರಚಿಸಿ" : "Prepare"} {formatLabels[format]}
-                        </button>)}
-                    </div>}
+                    {brief && (
+                      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 sm:px-6">
+                        <span className="mr-1 font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
+                          {inKannada ? "ಕರಡು ರಚಿಸಿ" : "Prepare"}
+                        </span>
+                        {(["whatsapp", "email", "note"] as const).map((format) => (
+                          <button
+                            key={format}
+                            type="button"
+                            className="review-button compact"
+                            disabled={presenting}
+                            onClick={() => void changePresentation(drafts || "en-IN", format)}
+                          >
+                            {formatLabels[format]}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <FollowUpDraftCards
                       key={activeSession.id + (drafts || "")}
                       session={activeSession}
@@ -1354,96 +1513,115 @@ export function Workspace() {
             </div>
 
             <aside className="context-rail">
-              {!isStreaming && !interruptData && activeSession.status === "completed" && Object.keys(output).length > 0 && <section className="coverage">
-                <div className="flex items-center gap-3">
-                  <ReadinessRing score={activeSession.completeness_score} size={44} />
-                  <div><h2>Brief coverage</h2><p>{activeSession.completeness_score}% complete</p></div>
-                </div>
-                {gapsList.length > 0 && activeTab !== "gaps" && <>
-                  <p className="eyebrow">Open question</p>
-                  <p>{(gapsList.find(g => g.severity === "critical") ?? gapsList[0]).question}</p>
-                  <button className="text-link" onClick={() => {
-                    setActiveTab("gaps");
-                    const tab = document.getElementById("tab-gaps");
-                    tab?.focus();
-                    tab?.scrollIntoView({ block: "start" });
-                  }}>Review {gapsList.length} {gapsList.length === 1 ? "detail" : "details"} <ArrowRight size={15} /></button>
-                </>}
-              </section>}
-              {/* Brief settings */}
-              <div className="brief-context">
-                <div className="flex flex-wrap items-center gap-2.5">
-
-                  <div className="flex items-center gap-2">
-                    <label
-                      htmlFor="switch-use-case"
-                      className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]"
-                    >
-                      Focus
-                    </label>
-                    <select
-                      id="switch-use-case"
-                      value={activeUseCaseId}
-                      disabled={isStreaming}
-                      onChange={(e) => handleSwitchUseCase(e.target.value)}
-                      className="rounded-sm border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 py-1 font-sans text-xs font-medium text-[var(--text-primary)]"
-                    >
-                      {(useCases.length > 0
-                        ? useCases
-                        : [
-                            { id: "freelancer", title: "Freelancer Brief" },
-                            { id: "real_estate", title: "Real Estate Site Visit" },
-                            { id: "generic", title: "Universal Gap Finder" },
-                          ]
-                      ).map((uc) => (
-                        <option key={uc.id} value={uc.id}>
-                          {uc.title}
-                        </option>
-                      ))}
-                    </select>
+              {!isStreaming && !interruptData && activeSession.status === "completed" && Object.keys(output).length > 0 && (
+                <section className="coverage">
+                  <div className="flex items-center gap-3">
+                    <ReadinessRing score={activeSession.completeness_score} size={44} />
+                    <div>
+                      <h2>Brief coverage</h2>
+                      <p>{activeSession.completeness_score}% complete</p>
+                    </div>
                   </div>
+                  {gapsList.length > 0 && activeTab !== "gaps" && (
+                    <>
+                      <p className="eyebrow">Open question</p>
+                      <p className="text-sm text-[var(--text-primary)]">
+                        {(gapsList.find((g) => g.severity === "critical") ?? gapsList[0]).question}
+                      </p>
+                      <button
+                        type="button"
+                        className="text-link"
+                        onClick={() => {
+                          setActiveTab("gaps");
+                          const tab = document.getElementById("tab-gaps");
+                          tab?.focus();
+                          tab?.scrollIntoView({ block: "start" });
+                        }}
+                      >
+                        Review {gapsList.length} {gapsList.length === 1 ? "detail" : "details"}
+                        <ArrowRight size={15} aria-hidden="true" />
+                      </button>
+                    </>
+                  )}
+                </section>
+              )}
+
+              {/* Brief settings */}
+              <div className="rail-card brief-context">
+                <div className="flex items-center justify-between gap-3">
+                  <label
+                    htmlFor="switch-use-case"
+                    className="shrink-0 font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]"
+                  >
+                    Focus
+                  </label>
+                  <select
+                    id="switch-use-case"
+                    value={activeUseCaseId}
+                    disabled={isStreaming}
+                    onChange={(e) => handleSwitchUseCase(e.target.value)}
+                    className="studio-select min-w-0 flex-1 font-medium"
+                  >
+                    {(useCases.length > 0
+                      ? useCases
+                      : [
+                          { id: "freelancer", title: "Freelancer Brief" },
+                          { id: "real_estate", title: "Real Estate Site Visit" },
+                          { id: "generic", title: "Universal Gap Finder" },
+                        ]
+                    ).map((uc) => (
+                      <option key={uc.id} value={uc.id}>
+                        {uc.title}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  {typeof output._cache_hit === "string" && output._cache_hit && (
-                    <span
-                      title="Served from cache with 0 LLM tokens"
-                      className="rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]"
-                    >
-                      {output._cache_hit === "demo" ? "Cached Demo" : "Cached"}
-                    </span>
-                  )}
-                  {activeTab === "overview" && typeof output.summary === "string" && output.summary && (
-                    <button
-                      type="button"
-                      onClick={() => handleSpeakOutput(String(output.summary))}
-                      disabled={isSpeakingTTS}
-                      className="tactile-press inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-40"
-                    >
-                      <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{isSpeakingTTS ? "Playing..." : "Listen to summary"}</span>
-                    </button>
-                  )}
-                </div>
+                {((typeof output._cache_hit === "string" && output._cache_hit) ||
+                  (activeTab === "overview" && typeof output.summary === "string" && output.summary)) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
+                    {typeof output._cache_hit === "string" && output._cache_hit ? (
+                      <span
+                        title="Served from cache with 0 LLM tokens"
+                        className="rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]"
+                      >
+                        {output._cache_hit === "demo" ? "Cached Demo" : "Cached"}
+                      </span>
+                    ) : (
+                      <span />
+                    )}
+                    {activeTab === "overview" && typeof output.summary === "string" && output.summary && (
+                      <button
+                        type="button"
+                        onClick={() => handleSpeakOutput(String(output.summary))}
+                        disabled={isSpeakingTTS}
+                        className="tactile-press inline-flex min-h-8 items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-40"
+                      >
+                        <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{isSpeakingTTS ? "Playing..." : "Listen to summary"}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Compact Collapsible Note Strip */}
-              <div className="note-block">
+              <div className="rail-card note-block">
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={() => setTranscriptExpanded((v) => !v)}
                     aria-expanded={transcriptExpanded}
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    className="flex min-h-8 min-w-0 flex-1 items-center gap-2 text-left"
                   >
                     <span className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
                       Your Note
                     </span>
 
                     {transcriptExpanded ? (
-                      <ChevronUp className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                      <ChevronUp className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
                     ) : (
-                      <ChevronDown className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                      <ChevronDown className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
                     )}
                   </button>
 
@@ -1454,27 +1632,27 @@ export function Workspace() {
                         setTranscriptExpanded(true);
                         setEditingTranscript(true);
                       }}
-                      className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-sm px-2 py-1 font-mono text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
                     >
                       <Pencil className="h-3 w-3" aria-hidden="true" />
                       <span>Edit</span>
                     </button>
                   ) : (
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
                           setDraftTranscript(activeSession.transcript);
                           setEditingTranscript(false);
                         }}
-                        className="font-mono text-[11px] text-[var(--text-muted)]"
+                        className="inline-flex min-h-8 items-center rounded-sm px-2 py-1 font-mono text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
                       >
                         Cancel
                       </button>
                       <button
                         type="button"
                         onClick={handleSaveTranscriptEdit}
-                        className="rounded-sm bg-[var(--accent)] px-2 py-0.5 font-mono text-[11px] text-[var(--accent-fg)]"
+                        className="inline-flex min-h-8 items-center rounded-sm bg-[var(--accent)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
                       >
                         Save
                       </button>
@@ -1485,13 +1663,20 @@ export function Workspace() {
                 {(transcriptExpanded || editingTranscript) && (
                   <div className="mt-2.5 border-t border-[var(--border-subtle)] pt-2.5">
                     {editingTranscript ? (
-                      <textarea
-                        dir="auto" lang={conversation}
-                        value={draftTranscript}
-                        onChange={(e) => setDraftTranscript(e.target.value)}
-                        rows={3}
-                        className="w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 text-sm text-[var(--text-primary)]"
-                      />
+                      <div>
+                        <label htmlFor="edit-transcript-note" className="visually-hidden">
+                          Edit your note
+                        </label>
+                        <textarea
+                          id="edit-transcript-note"
+                          dir="auto"
+                          lang={conversation}
+                          value={draftTranscript}
+                          onChange={(e) => setDraftTranscript(e.target.value)}
+                          rows={4}
+                          className="w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-2.5 text-sm leading-relaxed text-[var(--text-primary)]"
+                        />
+                      </div>
                     ) : (
                       <>
                         <p dir="auto" lang={conversation} className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-primary)]">
@@ -1519,9 +1704,11 @@ export function Workspace() {
                 )}
               </div>
 
-
               <details className="trace" key={isStreaming ? "live" : "done"} open={isStreaming}>
-                <summary>Analysis steps <ChevronDown size={16} /></summary>
+                <summary>
+                  <span>Analysis steps</span>
+                  <ChevronDown size={16} aria-hidden="true" />
+                </summary>
                 <AgentTracePanel steps={agentSteps} isStreaming={isStreaming} isAwaitingInput={Boolean(interruptData)} />
               </details>
             </aside>

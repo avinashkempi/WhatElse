@@ -95,7 +95,7 @@ export function AgentTracePanel({
       : [];
 
   return (
-    <aside
+    <section
       aria-label="Briefing progress"
       className="panel flex flex-col overflow-hidden bg-[var(--bg-elevated)]"
     >
@@ -262,6 +262,6 @@ export function AgentTracePanel({
           </ol>
         )}
       </div>
-    </aside>
+    </section>
   );
 }
