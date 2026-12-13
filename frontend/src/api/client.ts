@@ -37,7 +37,36 @@ export interface RiskFlag {
   transcript_evidence?: string;
 }
 
+export interface Language {
+  code: string;
+  name: string;
+  native: string;
+  direct: boolean;
+}
+
+export interface LanguagePreferences {
+  requested_language: string;
+  output_language: string;
+  detected_language?: string;
+  language_confidence?: number | null;
+}
+
+export function listLanguages() {
+  return jsonFetch<Language[]>("/api/languages");
+}
+
+export function translateText(text: string, source: string, target: string) {
+  return jsonFetch<{ text: string }>("/api/translate", {
+    method: "POST", body: JSON.stringify({ text, source, target }),
+  });
+}
+
 export interface SessionRecord {
+  language_context?: LanguagePreferences & {
+    match_output?: boolean;
+    conversation_language?: string;
+    source?: string;
+  };
   review_states?: Partial<Record<ReviewFormat, ReviewState>>;
   id: string;
   thread_id: string;
@@ -122,12 +151,14 @@ export async function listSessions(): Promise<SessionRecord[]> {
 
 export async function createSession(
   transcript: string,
-  overrideUseCase?: string
+  overrideUseCase?: string,
+  preferences?: LanguagePreferences
 ): Promise<SessionRecord> {
   const data = await jsonFetch<{ session: SessionRecord }>("/api/sessions", {
     method: "POST",
     body: JSON.stringify({
       transcript,
+      ...preferences,
       override_use_case: overrideUseCase || null,
     }),
   });
@@ -153,10 +184,12 @@ export async function deleteSession(sessionId: string): Promise<void> {
 
 export async function transcribeAudio(
   file: Blob | File,
-  filename = "recording.webm"
-): Promise<{ text: string; language: string; provider: string; model: string }> {
+  filename = "recording.webm",
+  language = "auto"
+): Promise<{ text: string; language: string; confidence: number | null; provider: string; model: string }> {
   const form = new FormData();
   form.append("file", file, filename);
+  form.append("language", language);
   const res = await fetch(apiUrl("/api/transcribe"), {
     method: "POST",
     body: form,
@@ -168,11 +201,11 @@ export async function transcribeAudio(
   return res.json();
 }
 
-export async function synthesizeSpeech(text: string, voice = "en-IN"): Promise<Blob> {
+export async function synthesizeSpeech(text: string, language = "en-IN"): Promise<Blob> {
   const res = await fetch(apiUrl("/api/tts"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, voice }),
+    body: JSON.stringify({ text, language }),
   });
   if (!res.ok) {
     throw new Error(`TTS failed (${res.status})`);

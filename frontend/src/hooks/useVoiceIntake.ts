@@ -1,13 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { decodeLongAudio, segments } from "./audioSegments";
 import { transcribeAudio } from "../api/client";
 
 export interface VoiceTranscription {
   text: string;
   language: string;
   provider: string;
+  confidence: number | null;
 }
 
-export function useVoiceIntake() {
+async function transcribe(blob: Blob, filename: string, language: string): Promise<VoiceTranscription> {
+  const mono = await decodeLongAudio(blob);
+  if (!mono) return transcribeAudio(blob, filename, language);
+  const parts: VoiceTranscription[] = [];
+  for (const chunk of segments(mono)) {
+    parts.push(await transcribeAudio(chunk, "part.wav", language));
+  }
+  const dominant = parts.reduce((best, part) => part.text.length > best.text.length ? part : best);
+  const mixed = parts.some(part => part.language !== dominant.language);
+  return {
+    ...dominant,
+    text: parts.map(part => part.text).join("\n"),
+    language: mixed ? "auto" : dominant.language,
+    confidence: parts.every(p => p.confidence !== null)
+      ? Math.min(...parts.map(p => p.confidence!)) : null,
+  };
+}
+
+export function useVoiceIntake(language: string) {
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [durationSec, setDurationSec] = useState(0);
@@ -47,9 +67,9 @@ export function useVoiceIntake() {
 
       const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus"
-        : "audio/webm";
+        : MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "";
 
-      const recorder = new MediaRecorder(stream, { mimeType });
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       recorderRef.current = recorder;
 
       recorder.ondataavailable = (e) => {
@@ -57,7 +77,7 @@ export function useVoiceIntake() {
       };
 
       recorder.onstop = async () => {
-        const blob = new Blob(chunksRef.current, { type: mimeType });
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || mimeType });
         cleanupMedia();
         setIsRecording(false);
 
@@ -70,12 +90,8 @@ export function useVoiceIntake() {
 
         setIsTranscribing(true);
         try {
-          const out = await transcribeAudio(blob, "voice-note.webm");
-          resolveStopRef.current?.({
-            text: out.text,
-            language: out.language,
-            provider: out.provider,
-          });
+          const out = await transcribe(blob, blob.type.includes("mp4") ? "voice-note.mp4" : "voice-note.webm", language);
+          resolveStopRef.current?.(out);
         } catch (err) {
           const msg = err instanceof Error ? err.message : "Transcription failed";
           setError(msg);
@@ -97,7 +113,7 @@ export function useVoiceIntake() {
       setIsRecording(false);
       setError(err instanceof Error ? err.message : "Microphone permission denied.");
     }
-  }, [cleanupMedia]);
+  }, [cleanupMedia, language]);
 
   const stopRecording = useCallback((): Promise<VoiceTranscription | null> => {
     return new Promise((resolve) => {
@@ -115,15 +131,14 @@ export function useVoiceIntake() {
     setError(null);
     setIsTranscribing(true);
     try {
-      const out = await transcribeAudio(file, file.name);
-      return { text: out.text, language: out.language, provider: out.provider };
+      return await transcribe(file, file.name, language);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Audio transcription failed");
       return null;
     } finally {
       setIsTranscribing(false);
     }
-  }, []);
+  }, [language]);
 
   return {
     isRecording,

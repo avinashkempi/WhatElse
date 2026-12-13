@@ -12,13 +12,22 @@ import httpx
 import structlog
 from groq import AsyncGroq
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
 
 from backend.config import Settings, get_settings
 from backend.core.key_pool import KeyPool, KeyPoolRegistry, ProviderExhaustedError
 from backend.core.observability import build_langchain_callbacks
+from backend.kannada import normalize_amounts
+from backend.languages import (
+    DIRECT,
+    LANGUAGES,
+    canonical,
+    detect,
+    mismatched_prose,
+    sarvam_code,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -78,11 +87,21 @@ def _extract_token_usage(raw_message: Any) -> tuple[int, int, int, int]:
     if isinstance(resp_meta, dict):
         token_usage = resp_meta.get("token_usage") or resp_meta.get("usage")
         if isinstance(token_usage, dict):
-            inp = int(token_usage.get("prompt_tokens") or token_usage.get("input_tokens") or 0)
-            out = int(token_usage.get("completion_tokens") or token_usage.get("output_tokens") or 0)
+            inp = int(
+                token_usage.get("prompt_tokens") or token_usage.get("input_tokens") or 0
+            )
+            out = int(
+                token_usage.get("completion_tokens")
+                or token_usage.get("output_tokens")
+                or 0
+            )
             tot = int(token_usage.get("total_tokens") or (inp + out))
             details = token_usage.get("prompt_tokens_details") or {}
-            cached = int(details.get("cached_tokens") or 0) if isinstance(details, dict) else 0
+            cached = (
+                int(details.get("cached_tokens") or 0)
+                if isinstance(details, dict)
+                else 0
+            )
             return inp, out, cached, tot
 
     return 0, 0, 0, 0
@@ -96,6 +115,7 @@ class TranscriptResult:
     language: str
     provider: str
     model: str
+    confidence: float | None = None
 
 
 @dataclass
@@ -198,6 +218,11 @@ async def execute_with_pool[T](
             last_exc = exc
             status = _extract_status_code(exc)
             msg = str(exc)
+            # Changing keys cannot repair an invalid request or an overlong clip.
+            if status in {400, 413, 415, 422} or isinstance(exc, ValueError):
+                raise ProviderExhaustedError(
+                    pool.provider, "unsupported request or output"
+                ) from exc
             if _is_model_not_found_error(status, msg):
                 logger.warning(
                     "provider_model_unavailable",
@@ -210,7 +235,11 @@ async def execute_with_pool[T](
                 ) from exc
             if _is_permanent_auth_or_quota_error(status, msg):
                 await pool.mark_exhausted(key, reason=msg[:160])
-            elif status == 429 or "rate" in msg.lower() or "resource_exhausted" in msg.lower():
+            elif (
+                status == 429
+                or "rate" in msg.lower()
+                or "resource_exhausted" in msg.lower()
+            ):
                 await pool.mark_rate_limited(
                     key, retry_after=_extract_retry_after(exc, 60.0), reason=msg[:160]
                 )
@@ -227,7 +256,9 @@ async def execute_with_pool[T](
         await pool.mark_success(key)
         return result
 
-    raise ProviderExhaustedError(pool.provider, str(last_exc)[:200] if last_exc else "all keys failed")
+    raise ProviderExhaustedError(
+        pool.provider, str(last_exc)[:200] if last_exc else "all keys failed"
+    )
 
 
 class ProviderRouter:
@@ -250,8 +281,9 @@ class ProviderRouter:
         tier: Literal["fast", "reasoning"] = "reasoning",
         structured_schema: type[Any] | None = None,
         temperature: float = 0.2,
+        language_context: dict[str, Any] | None = None,
     ) -> LLMResult:
-        """Invoke an LLM across Groq -> Gemini fallback chains with optional structured output."""
+        """Route structured requests by language and tier."""
         chain: list[tuple[str, str]]
         if tier == "fast":
             chain = [
@@ -265,6 +297,47 @@ class ProviderRouter:
                 ("gemini", self.settings.gemini_model),
             ]
 
+        if language_context:
+            source = language_context["conversation_language"]
+            target = language_context["output_language"]
+            instruction = (
+                f"Questions and gaps: {LANGUAGES[source][0]}. "
+                f"Summaries and drafts: {LANGUAGES[target][0]}. "
+                "Native script. Preserve keys, enums, names, quotes, corrections and units. Be brief."
+            )
+            if source == target == "kn-IN":
+                instruction = (
+                    "ಕನ್ನಡದಲ್ಲಿ ಮಾತ್ರ ಉತ್ತರಿಸಿ. Use Kannada script for all prose, including questions. "
+                    "Preserve JSON keys, enums, names, quotes and units. Apply corrections. Be brief."
+                )
+            messages = list(messages)
+            if source == "kn-IN":
+                for i, message in enumerate(messages):
+                    if message.type == "human" and isinstance(message.content, str):
+                        raw, marker, facts = message.content.partition("\nEXTRACTION:")
+                        messages[i] = message.model_copy(
+                            update={"content": normalize_amounts(raw) + marker + facts}
+                        )
+            if messages and messages[0].type == "system":
+                messages[0] = SystemMessage(
+                    content=f"{messages[0].content}\n{instruction}"
+                )
+            else:
+                messages.insert(0, SystemMessage(content=instruction))
+            chain = [
+                ("gemini", self.settings.gemini_model),
+                (
+                    "groq",
+                    self.settings.groq_fast_model
+                    if tier == "fast"
+                    else self.settings.groq_reasoning_model,
+                ),
+            ]
+            if source in DIRECT and target in DIRECT:
+                chain.insert(0, ("sarvam", "sarvam-105b"))
+        else:
+            chain.append(("sarvam", "sarvam-105b"))
+
         callbacks = build_langchain_callbacks(self.settings)
         config = {"callbacks": callbacks} if callbacks else None
         max_tokens = (
@@ -272,14 +345,23 @@ class ProviderRouter:
             if tier == "fast"
             else self.settings.llm_reasoning_max_tokens
         )
-        errors: list[str] = []
-
         for provider_name, model_name in chain:
             pool = self.pools.get(provider_name)
             if len(pool) == 0:
                 continue
 
-            async def _call(api_key: str, prov: str = provider_name, mod: str = model_name) -> Any:
+            async def _call(
+                api_key: str, prov: str = provider_name, mod: str = model_name
+            ) -> Any:
+                if prov == "sarvam":
+                    return await self._chat_sarvam(
+                        api_key,
+                        mod,
+                        messages,
+                        structured_schema,
+                        temperature,
+                        max_tokens,
+                    )
                 try:
                     llm = self._build_chat_model(
                         prov, mod, api_key, temperature, max_tokens=max_tokens
@@ -293,7 +375,9 @@ class ProviderRouter:
                             structured_schema, method="json_schema", include_raw=True
                         )
                     else:
-                        runnable = llm.with_structured_output(structured_schema, include_raw=True)
+                        runnable = llm.with_structured_output(
+                            structured_schema, include_raw=True
+                        )
                 else:
                     runnable = llm
                 return await runnable.ainvoke(messages, config=config)
@@ -305,7 +389,10 @@ class ProviderRouter:
                     and isinstance(raw_result, dict)
                     and "parsed" in raw_result
                 ):
-                    if raw_result.get("parsing_error") is not None and raw_result.get("parsed") is None:
+                    if (
+                        raw_result.get("parsing_error") is not None
+                        and raw_result.get("parsed") is None
+                    ):
                         raise ValueError(
                             f"Structured output parsing failed: {raw_result['parsing_error']}"
                         )
@@ -315,6 +402,30 @@ class ProviderRouter:
                     output = raw_result
                     inp, out, cached, tot = _extract_token_usage(raw_result)
 
+                if language_context and structured_schema:
+                    if output is None:
+                        raise ValueError("Empty structured response")
+                    data = output.model_dump()
+                    wrong = list(mismatched_prose(data, language_context))
+                    if wrong:
+                        # Repair short prose only, never repeat the entire graph.
+                        if (
+                            len(wrong) > 4
+                            or sum(len(obj[k]) for obj, k, _ in wrong) > 2000
+                        ):
+                            raise ValueError("Requested language mismatch")
+                        for obj, key, language in wrong:
+                            detected = detect(obj[key])
+                            if not detected or detected == language:
+                                raise ValueError(
+                                    "Unable to identify generated language"
+                                )
+                            obj[key] = await self.translate(
+                                obj[key], detected, language
+                            )
+                        if any(mismatched_prose(data, language_context)):
+                            raise ValueError("Translation language mismatch")
+                        output = structured_schema.model_validate(data)
                 if tot > 0:
                     logger.info(
                         "llm_token_usage",
@@ -335,10 +446,80 @@ class ProviderRouter:
                     cached_tokens=cached,
                     total_tokens=tot,
                 )
-            except ProviderExhaustedError as exc:
-                errors.append(str(exc))
+            except (ProviderExhaustedError, ValueError) as exc:
+                logger.warning(
+                    "invalid_provider_response",
+                    provider=provider_name,
+                    kind=type(exc).__name__,
+                )
 
-        raise RuntimeError(f"All LLM providers failed: {'; '.join(errors) or 'no keys configured'}")
+        raise RuntimeError(
+            "No model returned a valid response. Check provider availability and language."
+        )
+
+    async def _chat_sarvam(self, key, model, messages, schema, temperature, max_tokens):
+        body = {
+            "model": model,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "messages": [
+                {
+                    "role": {"human": "user", "ai": "assistant"}.get(m.type, m.type),
+                    "content": m.content,
+                }
+                for m in messages
+            ],
+        }
+        if schema:
+            body["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema.__name__,
+                    "schema": schema.model_json_schema(),
+                    "strict": True,
+                },
+            }
+        async with self._get_http_client() as client:
+            result = await client.post(
+                "https://api.sarvam.ai/v2/chat/completions",
+                headers={"api-subscription-key": key},
+                json=body,
+            )
+            result.raise_for_status()
+            data = result.json()
+        content = data["choices"][0]["message"]["content"]
+        raw = AIMessage(
+            content=content, response_metadata={"usage": data.get("usage", {})}
+        )
+        return (
+            {"raw": raw, "parsed": schema.model_validate_json(content)}
+            if schema
+            else raw
+        )
+
+    async def translate(self, text: str, source: str, target: str) -> str:
+        if source == target:
+            return text
+
+        async def call(key: str) -> str:
+            async with self._get_http_client() as client:
+                response = await client.post(
+                    "https://api.sarvam.ai/translate",
+                    headers={"api-subscription-key": key},
+                    json={
+                        "input": text,
+                        "source_language_code": sarvam_code(source),
+                        "target_language_code": sarvam_code(target),
+                        "model": "sarvam-translate:v1",
+                    },
+                )
+                response.raise_for_status()
+                translated = response.json().get("translated_text")
+                if not translated or not translated.strip():
+                    raise ValueError("Empty translation")
+                return translated
+
+        return await execute_with_pool(self.pools.get("sarvam"), call)
 
     def _build_chat_model(
         self,
@@ -377,8 +558,10 @@ class ProviderRouter:
         language: str | None = None,
         preferred_provider: str | None = None,
     ) -> TranscriptResult:
-        """Transcribe audio using Groq Whisper -> Sarvam -> Gemini Flash."""
+        """Prioritize Indic speech when requested or auto-detecting."""
         order = ["groq", "sarvam", "gemini"]
+        if language and language != "en-IN":
+            order = ["sarvam", "groq", "gemini"]
         if preferred_provider and preferred_provider in order:
             order = [preferred_provider] + [p for p in order if p != preferred_provider]
 
@@ -391,7 +574,9 @@ class ProviderRouter:
                 if provider_name == "groq":
                     return await execute_with_pool(
                         pool,
-                        lambda k: self._transcribe_groq(k, audio_bytes, filename, language),
+                        lambda k: self._transcribe_groq(
+                            k, audio_bytes, filename, language
+                        ),
                     )
                 if provider_name == "sarvam":
                     return await execute_with_pool(
@@ -403,12 +588,16 @@ class ProviderRouter:
                 if provider_name == "gemini":
                     return await execute_with_pool(
                         pool,
-                        lambda k: self._transcribe_gemini(k, audio_bytes, content_type),
+                        lambda k: self._transcribe_gemini(
+                            k, audio_bytes, content_type, language
+                        ),
                     )
             except ProviderExhaustedError as exc:
                 errors.append(str(exc))
 
-        raise RuntimeError(f"All STT providers failed: {'; '.join(errors) or 'no keys configured'}")
+        raise RuntimeError(
+            f"All STT providers failed: {'; '.join(errors) or 'no keys configured'}"
+        )
 
     async def _transcribe_groq(
         self, api_key: str, audio_bytes: bytes, filename: str, language: str | None
@@ -423,7 +612,7 @@ class ProviderRouter:
             kwargs["language"] = language.split("-")[0]
         resp = await client.audio.transcriptions.create(**kwargs)
         text = getattr(resp, "text", "") or ""
-        detected_lang = getattr(resp, "language", None) or language or "en"
+        detected_lang = getattr(resp, "language", None) or "auto"
         return TranscriptResult(
             text=text.strip(),
             language=detected_lang,
@@ -439,9 +628,13 @@ class ProviderRouter:
         content_type: str,
         language: str | None,
     ) -> TranscriptResult:
-        data: dict[str, str] = {"model": "saarika:v2.5"}
-        if language and language.lower() != "auto":
-            data["language_code"] = language if "-" in language else f"{language}-IN"
+        data = {
+            "model": "saaras:v4",
+            "mode": "transcribe",
+            "language_code": sarvam_code(language)
+            if language and language != "auto"
+            else "unknown",
+        }
         async with self._get_http_client() as client:
             resp = await client.post(
                 "https://api.sarvam.ai/speech-to-text",
@@ -453,19 +646,24 @@ class ProviderRouter:
             payload = resp.json()
         return TranscriptResult(
             text=(payload.get("transcript") or "").strip(),
-            language=payload.get("language_code") or language or "en-IN",
+            language=payload.get("language_code") or "auto",
             provider="sarvam",
-            model="saarika:v2.5",
+            model="saaras:v4",
+            confidence=payload.get("language_probability"),
         )
 
     async def _transcribe_gemini(
-        self, api_key: str, audio_bytes: bytes, content_type: str
+        self,
+        api_key: str,
+        audio_bytes: bytes,
+        content_type: str,
+        language: str | None = None,
     ) -> TranscriptResult:
         encoded = base64.b64encode(audio_bytes).decode("ascii")
         model = self.settings.gemini_model
         url = (
             "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{model}:generateContent?key={api_key}"
+            f"{model}:generateContent"
         )
         body = {
             "contents": [
@@ -473,7 +671,7 @@ class ProviderRouter:
                     "parts": [
                         {
                             "text": (
-                                "Transcribe this audio accurately in its original language. "
+                                f"Transcribe in the original script (language hint: {language or 'auto'}). "
                                 "Return only the spoken transcript without commentary."
                             )
                         },
@@ -483,7 +681,9 @@ class ProviderRouter:
             ]
         }
         async with self._get_http_client() as client:
-            resp = await client.post(url, json=body)
+            resp = await client.post(
+                url, headers={"x-goog-api-key": api_key}, json=body
+            )
             resp.raise_for_status()
             payload = resp.json()
         parts = payload.get("candidates", [{}])[0].get("content", {}).get("parts", [])
@@ -500,7 +700,9 @@ class ProviderRouter:
         provider: str | None = None,
     ) -> TTSResult:
         """Synthesize speech via configured TTS chain (Sarvam/ElevenLabs -> edge-tts)."""
-        chain = parse_default_tts_chain(self.settings.default_tts_provider, override=provider)
+        chain = parse_default_tts_chain(
+            self.settings.default_tts_provider, override=provider
+        )
         errors: list[str] = []
 
         for prov in chain:
@@ -510,7 +712,13 @@ class ProviderRouter:
                     continue
                 try:
                     return await execute_with_pool(
-                        pool, lambda k: self._tts_sarvam(k, text, voice or "anushka")
+                        pool,
+                        lambda k: self._tts_sarvam(
+                            k,
+                            text,
+                            "shubh" if canonical(voice) else voice or "shubh",
+                            canonical(voice) or "en-IN",
+                        ),
                     )
                 except ProviderExhaustedError as exc:
                     errors.append(str(exc))
@@ -528,20 +736,27 @@ class ProviderRouter:
                 except ProviderExhaustedError as exc:
                     errors.append(str(exc))
             elif prov == "edge-tts":
+                if (
+                    canonical(voice)
+                    and canonical(voice).lower() not in EDGE_VOICE_BY_LANG
+                ):
+                    raise RuntimeError("No matching voice available")
                 return await self._tts_edge(text, resolve_edge_voice(voice))
 
         raise RuntimeError(f"All TTS providers failed: {'; '.join(errors)}")
 
-    async def _tts_sarvam(self, api_key: str, text: str, speaker: str) -> TTSResult:
+    async def _tts_sarvam(
+        self, api_key: str, text: str, speaker: str, language: str
+    ) -> TTSResult:
         async with self._get_http_client() as client:
             resp = await client.post(
                 "https://api.sarvam.ai/text-to-speech",
                 headers={"api-subscription-key": api_key},
                 json={
-                    "inputs": [text[:1500]],
-                    "target_language_code": "en-IN",
+                    "text": text,
+                    "target_language_code": sarvam_code(language),
                     "speaker": speaker,
-                    "model": "bulbul:v2",
+                    "model": "bulbul:v3",
                 },
             )
             resp.raise_for_status()
@@ -556,7 +771,9 @@ class ProviderRouter:
             voice=speaker,
         )
 
-    async def _tts_elevenlabs(self, api_key: str, text: str, voice_id: str) -> TTSResult:
+    async def _tts_elevenlabs(
+        self, api_key: str, text: str, voice_id: str
+    ) -> TTSResult:
         url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
         async with self._get_http_client() as client:
             resp = await client.post(
@@ -595,14 +812,18 @@ class ProviderRouter:
         gem_pool = self.pools.get("gemini")
         if len(gem_pool) > 0:
             try:
-                return await execute_with_pool(gem_pool, lambda k: self._embed_gemini(k, texts))
+                return await execute_with_pool(
+                    gem_pool, lambda k: self._embed_gemini(k, texts)
+                )
             except ProviderExhaustedError as exc:
                 errors.append(str(exc))
 
         hf_pool = self.pools.get("huggingface")
         if len(hf_pool) > 0:
             try:
-                return await execute_with_pool(hf_pool, lambda k: self._embed_hf(k, texts))
+                return await execute_with_pool(
+                    hf_pool, lambda k: self._embed_hf(k, texts)
+                )
             except ProviderExhaustedError as exc:
                 errors.append(str(exc))
 
@@ -630,7 +851,7 @@ class ProviderRouter:
     async def _embed_gemini(self, api_key: str, texts: list[str]) -> list[list[float]]:
         url = (
             "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"gemini-embedding-001:batchEmbedContents?key={api_key}"
+            "gemini-embedding-001:batchEmbedContents"
         )
         requests_payload = [
             {
@@ -641,7 +862,11 @@ class ProviderRouter:
             for t in texts
         ]
         async with self._get_http_client() as client:
-            resp = await client.post(url, json={"requests": requests_payload})
+            resp = await client.post(
+                url,
+                headers={"x-goog-api-key": api_key},
+                json={"requests": requests_payload},
+            )
             resp.raise_for_status()
             data = resp.json()
         return [item["values"] for item in data["embeddings"]]

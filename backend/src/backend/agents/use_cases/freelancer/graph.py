@@ -13,6 +13,7 @@ from backend.agents.state import (
     BaseAgentState,
     combined_transcript,
     compact_json,
+    language_options,
     make_agent_event,
     prune_resolved_gaps,
 )
@@ -62,6 +63,7 @@ def build_freelancer_subgraph(
                 HumanMessage(content=f"Spoken brief transcript:\n{full_text}"),
             ],
             tier="fast",
+            **language_options(state),
             structured_schema=ExtractedScope,
             temperature=0.1,
         )
@@ -185,6 +187,7 @@ def build_freelancer_subgraph(
                 HumanMessage(content=audit_input),
             ],
             tier="reasoning",
+            **language_options(state),
             structured_schema=AuditReport,
             temperature=0.1,
         )
@@ -341,6 +344,7 @@ def build_freelancer_subgraph(
                 HumanMessage(content=strategist_input),
             ],
             tier="reasoning",
+            **language_options(state),
             structured_schema=StrategistOutput,
             temperature=0.2,
         )

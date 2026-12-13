@@ -149,7 +149,7 @@ export function MissingDetailCard({
             <label htmlFor={`gap-input-${tooltipId}`} className="visually-hidden">
               Answer for {gap.field}
             </label>
-            <textarea
+            <textarea dir="auto"
               id={`gap-input-${tooltipId}`}
               rows={2}
               value={draftText}

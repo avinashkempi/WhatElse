@@ -6,13 +6,14 @@ import re
 from typing import Any
 
 from backend.agents.use_cases.real_estate.schemas import PropertyExtract
+from backend.kannada import normalize_amounts
 
 
 def _parse_indian_currency_inr(text: str | None) -> float | None:
     """Parse common price notations like '1.35 Cr', '85 Lakhs', '45k' into INR."""
     if not text:
         return None
-    cleaned = text.replace(",", "").lower()
+    cleaned = normalize_amounts(text).replace(",", "").lower()
     match = re.search(r"(\d+(?:\.\d+)?)\s*(cr|crore|crores|l|lac|lakh|lakhs|k)?", cleaned)
     if not match:
         return None

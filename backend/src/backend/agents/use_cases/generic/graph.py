@@ -13,6 +13,7 @@ from backend.agents.state import (
     BaseAgentState,
     combined_transcript,
     compact_json,
+    language_options,
     make_agent_event,
 )
 from backend.agents.use_cases.generic.prompts import (
@@ -46,6 +47,7 @@ def build_generic_subgraph(
                 HumanMessage(content=f"Spoken input:\n{full_text}"),
             ],
             tier="fast",
+            **language_options(state),
             structured_schema=GenericFacts,
             temperature=0.2,
         )
@@ -111,6 +113,7 @@ def build_generic_subgraph(
                 ),
             ],
             tier="reasoning",
+            **language_options(state),
             structured_schema=GenericGapOutput,
             temperature=0.2,
         )

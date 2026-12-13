@@ -94,9 +94,9 @@ function DraftCard({ format, generated, history, busy, update, onSpeak, isSpeaki
       editing || !current ? <ReviewBadge state="draft" /> : <ReviewReceipt item={current} />}
     {editing && !preview && current?.feedback && <blockquote>{current.feedback}</blockquote>}
     {editing && !preview ? <label className="text-sm">Edit {label} · New draft
-      <textarea rows={9} className={editor} value={draft} maxLength={30000}
+      <textarea dir="auto" rows={9} className={editor} value={draft} maxLength={30000}
         disabled={busy} onChange={e => setEdit({ base: edit!.base, text: e.target.value })} />
-    </label> : <p className={content}>{text}</p>}
+    </label> : <p dir="auto" className={content}>{text}</p>}
     {preview && <p className="sharing-note">Anyone with this link can review the text above for seven days and submit one decision. Your notes and other drafts stay private.</p>}
     {url && <div className="share-box">
       <label>Review link · Expires {new Date(current!.expires_at!).toLocaleString()}
@@ -131,13 +131,13 @@ function DraftCard({ format, generated, history, busy, update, onSpeak, isSpeaki
     </fieldset>
     {generated && current && generated !== body && !editing && !preview &&
       <details className="text-sm"><summary>Latest generated text differs from this version</summary>
-        <p className={content}>{generated}</p>
+        <p dir="auto" className={content}>{generated}</p>
         {state !== "pending" && <button className={button} onClick={() => setDraft(generated)}>Use for new draft</button>}
       </details>}
     {history.length > 1 && <details className="text-sm">
       <summary>Previous versions ({history.length - 1})</summary>
       {history.slice(0, -1).reverse().map(item => <section key={item.version} className="mt-4 grid gap-2">
-        <ReviewReceipt item={item} /><p className={content}>{item.body}</p><ExportFinal item={item} />
+        <ReviewReceipt item={item} /><p dir="auto" className={content}>{item.body}</p><ExportFinal item={item} />
       </section>)}
     </details>}
   </article>;

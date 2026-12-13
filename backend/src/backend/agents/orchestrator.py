@@ -14,6 +14,7 @@ from backend.agents.state import (
     BaseAgentState,
     RouteDecision,
     combined_transcript,
+    language_options,
     make_agent_event,
 )
 from backend.core.providers import ProviderRouter
@@ -103,6 +104,7 @@ def build_orchestrator_graph(
                 ),
             ],
             tier="fast",
+            **language_options(state),
             structured_schema=RouteDecision,
             temperature=0.0,
         )

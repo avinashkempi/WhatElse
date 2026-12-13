@@ -21,6 +21,7 @@ class SessionRecord(BaseModel):
     use_case_id: str = "generic"
     confidence: float = 0.0
     transcript: str = ""
+    language_context: dict[str, Any] = Field(default_factory=dict)
     structured_output: dict[str, Any] = Field(default_factory=dict)
     missing_gaps: list[dict[str, Any]] = Field(default_factory=list)
     completeness_score: int = 0
@@ -43,6 +44,7 @@ class SessionRepository:
     async def create_session(
         self,
         *,
+        language_context: dict[str, Any] | None = None,
         transcript: str = "",
         use_case_id: str = "generic",
         owner_hash: str | None = None,
@@ -60,18 +62,19 @@ class SessionRepository:
                 thread_id=tid,
                 use_case_id=use_case_id,
                 transcript=transcript,
+                language_context=language_context or {},
             )
 
         async with self.pool.connection() as conn, conn.cursor() as cur:
             await cur.execute(
                 """
-                INSERT INTO sessions (id, thread_id, use_case_id, transcript, status, owner_hash)
-                VALUES (%s, %s, %s, %s, 'active', %s)
-                RETURNING id, thread_id, owner_hash, use_case_id, confidence, transcript,
+                INSERT INTO sessions (id, thread_id, use_case_id, transcript, status, owner_hash, language_context)
+                VALUES (%s, %s, %s, %s, 'active', %s, %s::jsonb)
+                RETURNING id, thread_id, owner_hash, use_case_id, confidence, transcript, language_context,
                           structured_output, missing_gaps, completeness_score,
                           status, created_at, updated_at
                 """,
-                (sid, tid, use_case_id, transcript, owner_hash),
+                (sid, tid, use_case_id, transcript, owner_hash, json.dumps(language_context or {})),
             )
             row = await cur.fetchone()
         return SessionRecord.model_validate(row)
@@ -84,7 +87,7 @@ class SessionRepository:
         async with self.pool.connection() as conn, conn.cursor() as cur:
             await cur.execute(
                 """
-                SELECT id, thread_id, owner_hash, use_case_id, confidence, transcript,
+                SELECT id, thread_id, owner_hash, use_case_id, confidence, transcript, language_context,
                        structured_output, missing_gaps, completeness_score,
                        status, created_at, updated_at
                 FROM sessions
@@ -103,7 +106,7 @@ class SessionRepository:
         async with self.pool.connection() as conn, conn.cursor() as cur:
             await cur.execute(
                 """
-                SELECT id, thread_id, owner_hash, use_case_id, confidence, transcript,
+                SELECT id, thread_id, owner_hash, use_case_id, confidence, transcript, language_context,
                        structured_output, missing_gaps, completeness_score,
                        status, created_at, updated_at,
                        COALESCE((
@@ -131,6 +134,7 @@ class SessionRepository:
         use_case_id: str | None = None,
         confidence: float | None = None,
         transcript: str | None = None,
+        language_context: dict[str, Any] | None = None,
         structured_output: dict[str, Any] | None = None,
         missing_gaps: list[dict[str, Any]] | None = None,
         completeness_score: int | None = None,
@@ -152,6 +156,9 @@ class SessionRepository:
         if transcript is not None:
             updates.append("transcript = %s")
             params.append(transcript)
+        if language_context is not None:
+            updates.append("language_context = %s::jsonb")
+            params.append(json.dumps(language_context))
         if structured_output is not None:
             updates.append("structured_output = %s::jsonb")
             params.append(json.dumps(structured_output))
@@ -170,7 +177,7 @@ class SessionRepository:
             UPDATE sessions
             SET {', '.join(updates)}
             WHERE id = %s
-            RETURNING id, thread_id, owner_hash, use_case_id, confidence, transcript,
+            RETURNING id, thread_id, owner_hash, use_case_id, confidence, transcript, language_context,
                       structured_output, missing_gaps, completeness_score,
                       status, created_at, updated_at
         """

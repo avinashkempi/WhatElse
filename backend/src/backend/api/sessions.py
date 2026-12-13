@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 from uuid import uuid4
 
@@ -18,13 +19,14 @@ from backend.api.ownership import workspace_key
 from backend.config import get_settings
 from backend.core.cache import DemoFixtureCache, ResponseCache, build_cache_key
 from backend.db.repositories import SessionRecord, SessionRepository
+from backend.languages import Preferences, detect
 
 logger = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/api", tags=["sessions"], dependencies=[Depends(workspace_key)])
 
 
-class CreateSessionRequest(BaseModel):
+class CreateSessionRequest(Preferences):
     """Payload for POST /api/sessions."""
 
     transcript: str = Field(..., min_length=1, max_length=20000)
@@ -232,7 +234,7 @@ def _get_response_cache(request: Request) -> ResponseCache:
     return cache
 
 
-def _extract_node_updates(chunk: Any) -> list[tuple[str, dict[str, Any]]]:
+def _extract_node_updates(chunk: object) -> list[tuple[str, object]]:
     """Normalize LangGraph stream_mode='updates' (with subgraphs=True) chunks."""
     if isinstance(chunk, tuple) and len(chunk) == 2:
         _, payload = chunk
@@ -254,7 +256,7 @@ async def _stream_cached_snapshot(
     *,
     cache_source: str,
     step_delay_ms: int = 0,
-) -> Any:
+) -> AsyncIterator[dict[str, str]]:
     """Replay a cached demo or exact-match response over SSE with zero LLM calls."""
     try:
         use_case_id = str(snapshot.get("use_case_id") or session.use_case_id or "generic")
@@ -306,7 +308,7 @@ async def _stream_graph_execution(
     follow_ups: list[str] | None = None,
     response_cache: ResponseCache | None = None,
     cache_key: str | None = None,
-) -> Any:
+) -> AsyncIterator[dict[str, str]]:
     """Async generator yielding SSE events from a LangGraph orchestrator run."""
     graph = request.app.state.graph
     config = {"configurable": {"thread_id": thread_id}}
@@ -378,6 +380,10 @@ async def _stream_graph_execution(
 
         latest_output["_agent_trace"] = collected_trace
         latest_output["_follow_ups"] = existing_follow_ups
+        latest_output["_follow_up_languages"] = [
+            detect(" ".join(line.partition(": ")[-1] for line in turn.splitlines()))
+            for turn in existing_follow_ups if isinstance(turn, str)
+        ]
         latest_output.pop("_cache_hit", None)
 
         if interrupted_payload is not None:
@@ -431,6 +437,7 @@ async def _stream_graph_execution(
             cached_output = dict(latest_output)
             cached_output.pop("_agent_trace", None)
             cached_output.pop("_follow_ups", None)
+            cached_output.pop("_follow_up_languages", None)
             await response_cache.set(
                 cache_key=cache_key,
                 use_case_id=latest_route,
@@ -483,9 +490,12 @@ async def create_session(request: Request, payload: CreateSessionRequest) -> dic
     """Create a new voice/text session."""
     repo: SessionRepository = request.app.state.repo
     initial_uc = payload.override_use_case or "generic"
+    if not payload.transcript.strip():
+        raise HTTPException(422, "Transcript is empty")
     rec = await repo.create_session(
         owner_hash=request.state.owner,
         transcript=payload.transcript.strip(),
+        language_context=payload.resolve(payload.transcript),
         use_case_id=initial_uc,
     )
     if repo.pool is None:
@@ -507,11 +517,20 @@ async def update_session(
     payload: UpdateSessionRequest,
 ) -> dict[str, Any]:
     """Save inline user edits to transcript or structured output."""
-    await _load_session(request, session_id)
+    session = await _load_session(request, session_id)
+    context = session.language_context
+    if payload.transcript is not None:
+        if not payload.transcript.strip() or len(payload.transcript) > 20000:
+            raise HTTPException(422, "Invalid transcript length")
+        context = Preferences(
+            requested_language=context.get("requested_language", "auto"),
+            output_language="auto" if context.get("match_output", True) else context["output_language"],
+        ).resolve(payload.transcript)
     updated = await _save_session_record(
         request,
         session_id,
         transcript=payload.transcript,
+        language_context=context,
         structured_output=payload.structured_output,
     )
     return {"session": updated.model_dump(mode="json")}
@@ -548,11 +567,13 @@ async def stream_session(
     )
     is_demo = cache.demo_cache.is_demo_transcript(session.transcript)
 
-    if not bypass and settings.enable_demo_cache:
+    conversation = session.language_context.get("conversation_language", "en-IN")
+    output = session.language_context.get("output_language", conversation)
+    if not bypass and settings.enable_demo_cache and conversation == output:
         demo_fixture = cache.demo_cache.match(
             session.transcript, override_use_case=override_use_case
         )
-        if demo_fixture is not None:
+        if demo_fixture is not None and demo_fixture.get("language", "en-IN") == conversation:
             cache.stats.demo_hits += 1
             cache.stats.tokens_saved += int(demo_fixture.get("tokens_used") or 0)
             delay_ms = (
@@ -578,7 +599,7 @@ async def stream_session(
         cache_key = build_cache_key(
             prompt_version=settings.cache_prompt_version,
             override_use_case=override_use_case,
-            model_signature=f"{request.state.owner}|{model_sig}",
+            model_signature=f"{request.state.owner}|{model_sig}|{conversation}|{output}|indic-v1",
             transcript=session.transcript,
         )
         if not bypass:
@@ -598,6 +619,7 @@ async def stream_session(
         "session_id": session.id,
         "thread_id": session.thread_id,
         "transcript": session.transcript,
+        "language_context": session.language_context,
         "skip_memory_index": is_demo,
     }
     if override_use_case:
@@ -666,6 +688,7 @@ async def refine_session(
         "session_id": session.id,
         "thread_id": new_thread_id,
         "transcript": session.transcript,
+        "language_context": session.language_context,
         "follow_up_answers": updated_follow_ups,
         "active_use_case": session.use_case_id,
         "is_refine": True,
@@ -708,6 +731,7 @@ async def switch_use_case(
         "session_id": session.id,
         "thread_id": new_thread_id,
         "transcript": session.transcript,
+        "language_context": session.language_context,
         "follow_up_answers": prior_follow_ups,
         "override_use_case": payload.use_case_id,
         "skip_memory_index": is_demo,

@@ -80,6 +80,7 @@ class BaseAgentState(TypedDict, total=False):
 
     session_id: str
     thread_id: str
+    language_context: dict[str, Any]
     transcript: str
     follow_up_answers: list[str]
     override_use_case: str | None
@@ -113,7 +114,7 @@ def compact_json(data: Any) -> str:
     """Serialize JSON compactly without indentation to minimize prompt tokens."""
     import json
 
-    return json.dumps(data, separators=(",", ":"), default=str)
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
 def prune_resolved_gaps(
@@ -141,3 +142,11 @@ def prune_resolved_gaps(
             continue
         remaining.append(gap)
     return remaining
+
+
+def language_options(state: BaseAgentState) -> dict[str, Any]:
+    """Keep English and legacy graph invocations unchanged."""
+    context = state.get("language_context") or {}
+    if any(context.get(key, "en-IN") != "en-IN" for key in ("conversation_language", "output_language")):
+        return {"language_context": context}
+    return {}

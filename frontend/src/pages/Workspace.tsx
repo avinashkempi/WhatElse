@@ -39,6 +39,8 @@ import {
   stateLabels,
   ReviewFormat,
   listUseCases,
+  listLanguages,
+  Language,
   streamAgentEndpoint,
   synthesizeSpeech,
   updateSession,
@@ -49,9 +51,11 @@ import { ConsolidatedReviewBar } from "../components/ConsolidatedReviewBar";
 import { FollowUpDraftCards } from "../components/FollowUpDraftCards";
 import { MissingDetailCard } from "../components/MissingDetailCard";
 import { ReadinessRing, ReadinessVisual } from "../components/ReadinessVisual";
-import { useVoiceIntake } from "../hooks/useVoiceIntake";
+import { LanguageControls, Translation } from "../components/LanguageControls";
+import { useVoiceIntake, VoiceTranscription } from "../hooks/useVoiceIntake";
 
 const DEMO_SAMPLES = {
+  generic_kn: "ಮೈಸೂರಿನಲ್ಲಿ ಮುಂದಿನ ತಿಂಗಳು 30 ಜನರಿಗೆ ಛಾಯಾಗ್ರಹಣ ಕಾರ್ಯಾಗಾರ ನಡೆಸಬೇಕು. ಬಜೆಟ್ ಐವತ್ತು ಸಾವಿರ ಅಲ್ಲ, ಅರವತ್ತು ಸಾವಿರ ರೂಪಾಯಿ.",
   freelancer:
     "Just got off a call with a D2C skincare founder. They want a Shopify storefront redesign with custom quiz flow and Razorpay checkout. Need it live before Diwali, budget around 90k INR, didn't lock revision limits yet.",
   real_estate:
@@ -70,7 +74,11 @@ function formatDuration(sec: number): string {
 }
 
 export function Workspace() {
-  const voice = useVoiceIntake();
+  const [languages, setLanguages] = useState<Language[]>([]);
+  const [inputLanguage, setInputLanguage] = useState("auto");
+  const [outputLanguage, setOutputLanguage] = useState("auto");
+  const kn = inputLanguage === "kn-IN";
+  const languageName = (code?: string) => languages.find(l => l.code === code)?.native || code;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [isDark, setIsDark] = useState(() =>
@@ -86,6 +94,11 @@ export function Workspace() {
 
   const [quickInput, setQuickInput] = useState("");
   const [activeSession, setActiveSession] = useState<SessionRecord | null>(null);
+  const context = activeSession?.language_context;
+  const conversation = context?.conversation_language;
+  const drafts = context?.output_language || conversation;
+  const inKannada = conversation === "kn-IN";
+  const voice = useVoiceIntake(conversation || inputLanguage);
   const [isStreaming, setIsStreaming] = useState(false);
   const [agentSteps, setAgentSteps] = useState<AgentStepEvent[]>([]);
   const [routeUseCaseId, setRouteUseCaseId] = useState<string | null>(null);
@@ -135,6 +148,7 @@ export function Workspace() {
 
   useEffect(() => {
     void refreshMetadata();
+    void listLanguages().then(setLanguages).catch(() => setErrorBanner("Unable to load languages. Refresh to retry."));
   }, [refreshMetadata]);
 
   const clearStagedInputs = useCallback(() => {
@@ -165,6 +179,7 @@ export function Workspace() {
         setIsStreaming(false);
         clearStagedInputs();
         setLiveStatus("Additional details needed before finalizing.");
+        void listSessions().then(setRecentSessions).catch(() => {});
       },
       onComplete: ({ session }: { session: SessionRecord }) => {
         setActiveSession(session);
@@ -188,7 +203,7 @@ export function Workspace() {
     async (
       transcriptText: string,
       overrideUseCase?: string,
-      options?: { bypassCache?: boolean }
+      options?: { bypassCache?: boolean; speech?: VoiceTranscription; demo?: boolean }
     ) => {
       const cleaned = transcriptText.trim();
       if (!cleaned) return;
@@ -205,7 +220,12 @@ export function Workspace() {
       setLiveStatus("Starting your brief...");
 
       try {
-        const created = await createSession(cleaned, overrideUseCase);
+        const created = await createSession(cleaned, overrideUseCase, {
+          requested_language: options?.demo ? "auto" : inputLanguage,
+          output_language: options?.demo ? "auto" : outputLanguage,
+          detected_language: options?.speech?.language,
+          language_confidence: options?.speech?.confidence,
+        });
         setActiveSession(created);
         setQuickInput("");
         window.scrollTo(0, 0);
@@ -226,7 +246,7 @@ export function Workspace() {
         setIsStreaming(false);
       }
     },
-    [attachStreamHandlers, clearStagedInputs]
+    [attachStreamHandlers, clearStagedInputs, inputLanguage, outputLanguage]
   );
 
   const retryAnalysis = async () => {
@@ -244,6 +264,21 @@ export function Workspace() {
     }
   };
 
+  const submitRecording = async (speech: VoiceTranscription) => {
+    if (Array.from(speech.text).length > 20000) {
+      setQuickInput(speech.text);
+      setErrorBanner("Transcript exceeds 20,000 characters. Shorten it before submitting.");
+      return;
+    }
+    if (inputLanguage === "auto" && (speech.language === "auto" ||
+        (speech.confidence !== null && speech.confidence < 0.7))) {
+      setQuickInput(speech.text);
+      setErrorBanner("Uncertain language. Review the transcript and select the conversation language before submitting.");
+      return;
+    }
+    await runTranscriptPipeline(speech.text, undefined, { speech });
+  };
+
   const handleHeroMicToggle = async () => {
     if (voice.isRecording && recordingTarget?.kind === "hero") {
       setRecordingTarget(null);
@@ -251,7 +286,7 @@ export function Workspace() {
       const transcribed = await voice.stopRecording();
       setTranscribingTarget(null);
       if (transcribed?.text) {
-        await runTranscriptPipeline(transcribed.text);
+        await submitRecording(transcribed);
       }
       return;
     }
@@ -268,7 +303,7 @@ export function Workspace() {
     const transcribed = await voice.transcribeFile(file);
     setTranscribingTarget(null);
     if (transcribed?.text) {
-      await runTranscriptPipeline(transcribed.text);
+      await submitRecording(transcribed);
     }
   };
 
@@ -419,12 +454,14 @@ export function Workspace() {
     }
   };
 
-  const handleSpeakOutput = async (textToSpeak: string) => {
+  const handleSpeakOutput = async (textToSpeak: string, language = drafts || "en-IN") => {
     if (!textToSpeak.trim() || isSpeakingTTS) return;
     setIsSpeakingTTS(true);
+    let audioUrl: string | undefined;
     try {
-      const audioBlob = await synthesizeSpeech(textToSpeak);
+      const audioBlob = await synthesizeSpeech(textToSpeak, language);
       const url = URL.createObjectURL(audioBlob);
+      audioUrl = url;
       const audio = new Audio(url);
       audio.onended = () => {
         URL.revokeObjectURL(url);
@@ -436,8 +473,11 @@ export function Workspace() {
       };
       await audio.play();
     } catch {
+      if (audioUrl) URL.revokeObjectURL(audioUrl);
       if ("speechSynthesis" in window) {
         const utter = new SpeechSynthesisUtterance(textToSpeak);
+        utter.lang = language;
+        utter.onerror = () => setIsSpeakingTTS(false);
         utter.onend = () => setIsSpeakingTTS(false);
         window.speechSynthesis.speak(utter);
       } else {
@@ -452,7 +492,11 @@ export function Workspace() {
     setRouteUseCaseId(sess.use_case_id);
     const savedTrace = (sess.structured_output?._agent_trace || []) as AgentStepEvent[];
     setAgentSteps(savedTrace);
-    setInterruptData(null);
+    setInterruptData(sess.status === "awaiting_input" ? {
+      type: "clarification_needed", use_case_id: sess.use_case_id,
+      completeness_score: sess.completeness_score, gaps: sess.missing_gaps,
+      questions: sess.missing_gaps.map(g => g.question),
+    } : null);
     clearStagedInputs();
     setTranscriptExpanded(false);
     setEditingTranscript(false);
@@ -485,6 +529,7 @@ export function Workspace() {
   };
 
   const output = (activeSession?.structured_output || {}) as Record<string, unknown>;
+  const turnLanguages = (output._follow_up_languages as string[] | undefined) || [];
   const followUps = (output._follow_ups as string[] | undefined) || [];
   const activeUseCaseId = routeUseCaseId || activeSession?.use_case_id || "generic";
   const missingPillars = (output.missing_pillars as string[] | undefined) || [];
@@ -619,7 +664,7 @@ export function Workspace() {
                           {sess.updated_at && <time dateTime={sess.updated_at}>{new Date(sess.updated_at).toLocaleDateString()}</time>}
                         </div>
                         <p className="mt-0.5 truncate text-sm text-[var(--text-primary)]">
-                          {sess.transcript}
+                          {sess.language_context?.conversation_language && <strong>{languageName(sess.language_context.conversation_language)} · </strong>}<bdi>{sess.transcript}</bdi>
                         </p>
                         {decisions.length > 0 && <div className="history-decisions">
                           {decisions.map(([format, state]) => (
@@ -665,8 +710,8 @@ export function Workspace() {
         {/* Hero Voice Intake */}
         {!activeSession ? (
           <section className="intake step-enter">
-            <h1 className="font-editorial">Speak freely. <em>Spot what’s missing.</em></h1>
-            <p className="intake-intro">Turn a voice note into a clear brief, catch open questions and get client approval.</p>
+            <h1 className="font-editorial">{kn ? <>ಮುಕ್ತವಾಗಿ ಮಾತನಾಡಿ. <em>ಏನು ಬಾಕಿ ಇದೆ ಎಂದು ತಿಳಿಯಿರಿ.</em></> : <>Speak freely. <em>Spot what’s missing.</em></>}</h1>
+            <p className="intake-intro">{kn ? "ನಿಮ್ಮ ಮಾತುಗಳಿಂದ ಸಾರಾಂಶ ರಚಿಸಿ, ಉಳಿದ ಪ್ರಶ್ನೆಗಳನ್ನು ಗುರುತಿಸಿ ಮತ್ತು ಗ್ರಾಹಕರ ಅನುಮೋದನೆ ಪಡೆಯಿರಿ." : "Turn a voice note into a clear brief, catch open questions and get client approval."}</p>
             <div className="panel recorder">
               <div className="studio-grid capture">
                 <div className="mic-stage">
@@ -713,11 +758,14 @@ export function Workspace() {
                 ) : isHeroTranscribing ? (
                   <span>Listening and transcribing...</span>
                 ) : (
-                  <span>Tap to record</span>
+                  <span>{kn ? "ರೆಕಾರ್ಡ್ ಮಾಡಲು ಒತ್ತಿ" : "Tap to record"}</span>
                 )}
               </div>
 
               </div>
+              <LanguageControls languages={languages} input={inputLanguage} output={outputLanguage}
+                onInput={setInputLanguage} onOutput={setOutputLanguage}
+                disabled={voice.isRecording || voice.isTranscribing || isStreaming} />
               <form onSubmit={handleQuickSubmit} className="composer">
                 <label htmlFor="quick-note-input" className="visually-hidden">
                   Or type or paste a spoken note
@@ -727,8 +775,9 @@ export function Workspace() {
                   type="text"
                   value={quickInput}
                   onChange={(e) => setQuickInput(e.target.value)}
-                  placeholder="Or type or paste a note…"
-                  disabled={isStreaming || voice.isRecording}
+                  dir="auto"
+                  placeholder={kn ? "ನಿಮ್ಮ ಟಿಪ್ಪಣಿ ಇಲ್ಲಿ ಬರೆಯಿರಿ…" : "Or type or paste a note…"}
+                  disabled={isStreaming || voice.isRecording || voice.isTranscribing}
                   className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                 />
                 <input
@@ -742,25 +791,25 @@ export function Workspace() {
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={isStreaming || voice.isTranscribing || voice.isRecording}
-                  aria-label="Upload audio clip"
+                  aria-label={kn ? "ಆಡಿಯೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ" : "Upload audio clip"}
                   className="tactile-press inline-flex items-center gap-1 rounded-sm border border-[var(--border-subtle)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                 >
                   <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Upload audio</span>
+                  <span>{kn ? "ಆಡಿಯೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ" : "Upload audio"}</span>
                 </button>
                 <button
                   type="submit"
                   disabled={!quickInput.trim() || isStreaming || voice.isRecording || voice.isTranscribing}
-                  aria-label="Analyze text note"
+                  aria-label={kn ? "ವಿಶ್ಲೇಷಿಸಿ" : "Analyze text note"}
                   className="tactile-press inline-flex items-center gap-1 rounded-sm bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
                 >
-                  <span>Analyze</span>
+                  <span>{kn ? "ವಿಶ್ಲೇಷಿಸಿ" : "Analyze"}</span>
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </form>
             </div>
             <div className="example-heading">
-              <h2>Try an example</h2>
+              <h2>{demoLiveMode ? "Live examples · uses API credits" : "Saved examples · original language"}</h2>
               <button type="button" role="switch" aria-checked={demoLiveMode} disabled={isStreaming}
                 onClick={() => setDemoLiveMode(prev => !prev)}
                 title="Live mode processes examples again instead of using saved results">
@@ -772,10 +821,11 @@ export function Workspace() {
                 ["freelancer", BriefcaseBusiness, "Freelancer Brief", "Shopify redesign"],
                 ["real_estate", House, "Real Estate Visit", "Whitefield apartment"],
                 ["generic", Lightbulb, "Generic Idea", "Weekend meetup"],
+                ["generic_kn", Lightbulb, "ಕನ್ನಡ · Kannada", "ಛಾಯಾಗ್ರಹಣ ಕಾರ್ಯಾಗಾರ"],
               ] as const).map(([id, Icon, title, example]) => (
                 <button type="button" key={id} className="example tactile-press"
                   disabled={isStreaming || voice.isRecording || voice.isTranscribing}
-                  onClick={() => runTranscriptPipeline(DEMO_SAMPLES[id], undefined, { bypassCache: demoLiveMode })}>
+                  onClick={() => runTranscriptPipeline(DEMO_SAMPLES[id], undefined, { bypassCache: demoLiveMode, demo: !demoLiveMode })}>
                   <Icon size={23} strokeWidth={1.55} aria-hidden="true" />
                   <span><strong>{example}</strong><small>{title}</small></span>
                   <ArrowUpRight size={17} aria-hidden="true" />
@@ -786,19 +836,34 @@ export function Workspace() {
         ) : (
           <div className="studio-layout step-enter">
             <div className="studio-heading">
+              {conversation && <p role="status" className="text-sm text-ink-muted">
+                {context?.source === "manual" ? "Conversation" : "Detected"} · {languageName(conversation)}
+                {drafts !== conversation && <> · Drafts in {languageName(drafts)}</>}
+              </p>}
               <p className="eyebrow">{isStreaming ? "Working on your note" : interruptData ? "Quick check-in" : "Your workspace"}</p>
-              <h1 className="font-editorial">{activeUseCaseId === "freelancer" ? "Project brief" :
-                activeUseCaseId === "real_estate" ? "Property visit" : "Idea brief"}</h1>
+              <h1 className="font-editorial">{activeUseCaseId === "freelancer" ? (inKannada ? "ಯೋಜನೆಯ ವಿವರ" : "Project brief") :
+                activeUseCaseId === "real_estate" ? (inKannada ? "ಆಸ್ತಿ ಭೇಟಿ" : "Property visit") : (inKannada ? "ಯೋಜನೆಯ ಸಾರಾಂಶ" : "Idea brief")}</h1>
             </div>
             <div className="studio-document">
+              {conversation && <details className="text-sm">
+                <summary>{inKannada ? "ಭಾಷೆ ಬದಲಿಸಿ" : "Change language"}</summary>
+                <p>Start a new brief with the original note. Your existing drafts and updates stay in history.</p>
+                <button type="button" disabled={isStreaming || voice.isRecording || voice.isTranscribing}
+                  className="review-button mt-2" onClick={() => {
+                    setQuickInput(activeSession.transcript);
+                    setInputLanguage(conversation);
+                    setOutputLanguage(context?.match_output ? "auto" : drafts || "auto");
+                    handleResetSession();
+                  }}>Review note and languages</button>
+              </details>}
               {isStreaming && <div className="panel p-6" role="status">
                 <h2 className="font-editorial text-3xl">{agentSteps.at(-1)?.title || "Preparing your brief…"}</h2>
-                <p className="mt-3 text-sm text-ink-muted">{activeSession.transcript}</p>
+                <p lang={conversation} dir="auto" className="mt-3 text-sm text-ink-muted">{activeSession.transcript}</p>
               </div>}
               {!isStreaming && !interruptData && (activeSession.status !== "completed" || !Object.keys(output).length) && (
                 <section className="panel grid gap-4 p-6">
                   <h2 className="font-editorial text-3xl">Your note is saved</h2>
-                  <p>{activeSession.transcript}</p>
+                  <p lang={conversation} dir="auto">{activeSession.transcript}</p>
                   <button className="review-button primary" onClick={() => void retryAnalysis()}>Analyze note</button>
                 </section>
               )}
@@ -812,12 +877,12 @@ export function Workspace() {
                           Quick Check-In
                         </p>
                         <h2 className="font-editorial mt-0.5 text-2xl">
-                          Record or attach missing details
+                          {inKannada ? "ಬಾಕಿ ಇರುವ ವಿವರಗಳನ್ನು ಸೇರಿಸಿ" : "Record or attach missing details"}
                         </h2>
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleSpeakOutput(interruptData.questions.join(" "))}
+                        onClick={() => handleSpeakOutput(interruptData.questions.join(" "), conversation)}
                         disabled={isSpeakingTTS}
                         className="tactile-press inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                       >
@@ -905,11 +970,11 @@ export function Workspace() {
                   >
                     {(
                       [
-                        { id: "followups", label: "Drafts & approvals" },
-                        { id: "overview", label: "Overview" },
+                        { id: "followups", label: inKannada ? "ಕರಡುಗಳು ಮತ್ತು ಅನುಮೋದನೆ" : "Drafts & approvals" },
+                        { id: "overview", label: inKannada ? "ಸಾರಾಂಶ" : "Overview" },
                         {
                           id: "gaps",
-                          label: "Open questions",
+                          label: inKannada ? "ಉಳಿದ ಪ್ರಶ್ನೆಗಳು" : "Open questions",
                           hasDot: gapsList.length > 0,
                         },
                       ] as const
@@ -965,9 +1030,10 @@ export function Workspace() {
                             ? "Site Visit Verdict"
                             : String(output.detected_category || "Brief Summary")}
                       </h2>
-                      <p className="mt-2 text-sm leading-relaxed text-[var(--text-primary)]">
+                      <p lang={drafts} dir="auto" className="mt-2 text-sm leading-relaxed text-[var(--text-primary)]">
                         {String(output.summary || "")}
                       </p>
+                      {drafts && !!output.summary && <Translation key={activeSession.id + String(output.summary)} text={String(output.summary)} source={drafts} />}
                       {typeof output.scorecard_verdict === "string" &&
                         output.scorecard_verdict && (
                           <div className="mt-3 flex items-start gap-2 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)]">
@@ -1336,15 +1402,19 @@ export function Workspace() {
                   <div className="mt-2.5 border-t border-[var(--border-subtle)] pt-2.5">
                     {editingTranscript ? (
                       <textarea
+                        dir="auto" lang={conversation}
                         value={draftTranscript}
                         onChange={(e) => setDraftTranscript(e.target.value)}
                         rows={3}
                         className="w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 text-sm text-[var(--text-primary)]"
                       />
                     ) : (
-                      <p className="text-sm leading-relaxed text-[var(--text-primary)]">
-                        {activeSession.transcript}
-                      </p>
+                      <>
+                        <p dir="auto" lang={conversation} className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-primary)]">
+                          {activeSession.transcript}
+                        </p>
+                        {conversation && <Translation key={activeSession.id + activeSession.transcript} text={activeSession.transcript} source={conversation} />}
+                      </>
                     )}
 
                     {followUps.length > 0 && (
@@ -1355,7 +1425,7 @@ export function Workspace() {
                         <ul className="space-y-1 text-xs text-[var(--text-muted)]">
                           {followUps.map((f, i) => (
                             <li key={`${f}-${i}`} className="whitespace-pre-line">
-                              + {f}
+                              {turnLanguages[i] && <strong>{languageName(turnLanguages[i])} · </strong>}<bdi>{f}</bdi>
                             </li>
                           ))}
                         </ul>

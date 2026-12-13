@@ -64,3 +64,5 @@ CREATE TABLE IF NOT EXISTS output_reviews (
     finalized_at TIMESTAMPTZ,
     PRIMARY KEY (session_id, format, version)
 );
+
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS language_context JSONB NOT NULL DEFAULT '{}'::jsonb;

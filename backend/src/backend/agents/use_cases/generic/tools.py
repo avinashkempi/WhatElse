@@ -17,19 +17,22 @@ def score_generic_clarity(
         "has_concrete_facts": len(facts.key_facts) >= 2,
         "has_timeline_or_date": bool(
             re.search(
-                r"\b(today|tomorrow|week|month|year|monday|tuesday|wednesday|thursday|friday|"
+                r"ಇಂದು|ನಾಳೆ|ವಾರ|ತಿಂಗಳ|ವರ್ಷ|ದಿನಾಂಕ|ಗಡುವು|\b(today|tomorrow|week|month|year|monday|tuesday|wednesday|thursday|friday|"
                 r"saturday|sunday|q[1-4]|deadline|by\s+\w+|\d+\s*(?:days?|weeks?|months?))\b",
                 lower,
             )
         ),
         "has_owner_or_people": bool(
             re.search(
-                r"\b(team|friend|founder|partner|i|we|they|client|vendor|owner|lead)\b",
+                r"ನಾನು|ನಾವು|ತಂಡ|ಗ್ರಾಹಕ|ಮಾಲೀಕ|\b(team|friend|founder|partner|i|we|they|client|vendor|owner|lead)\b",
                 lower,
             )
         ),
         "has_numbers_or_budget": bool(
-            re.search(r"(\$|₹|€|£|\d+k|\d+\s*(?:lakh|cr|seats?|people|users?))", lower)
+            re.search(
+                r"ಲಕ್ಷ|ಕೋಟಿ|ಸಾವಿರ|ರೂಪಾಯಿ|(\$|₹|€|£|\d+k|\d+\s*(?:lakh|cr|seats?|people|users?))",
+                lower,
+            )
         ),
     }
     weights = {
