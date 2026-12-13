@@ -7,6 +7,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
+from backend.agents.validation import confirmed
+
 
 def make_agent_event(
     agent: str,
@@ -82,6 +84,8 @@ class BaseAgentState(TypedDict, total=False):
     thread_id: str
     language_context: dict[str, Any]
     transcript: str
+    working_text: str
+    brief_update: dict[str, Any]
     follow_up_answers: list[str]
     override_use_case: str | None
     active_use_case: str | None
@@ -125,22 +129,23 @@ def prune_resolved_gaps(
     follow_up_answers: list[str],
 ) -> list[dict[str, Any]]:
     """Deterministically drop gaps resolved by follow-up answers without an extra LLM call."""
-    if completeness_score >= 100 and not missing_pillars:
-        return []
-    answers_text = " ".join(follow_up_answers).lower()
-    missing_lower = " ".join(missing_pillars).lower()
-    remaining: list[dict[str, Any]] = []
+    answers = {}
+    for turn in follow_up_answers:
+        for line in turn.splitlines():
+            label, sep, value = line.partition(":")
+            if sep:
+                answers[label.strip().casefold()] = value.strip()
+    remaining = []
     for gap in gaps:
-        field = str(gap.get("field") or "").strip()
-        field_tokens = [tok for tok in field.lower().replace("/", " ").split() if len(tok) > 2]
-        explicitly_answered = f"{field.lower()}:" in answers_text
-        if explicitly_answered:
+        field = str(gap.get("field") or "").strip().casefold()
+        if field in answers and not confirmed(answers[field]):
+            remaining.append(gap)
             continue
-        if field_tokens and any(tok in answers_text for tok in field_tokens) and not any(
-            tok in missing_lower for tok in field_tokens
-        ):
+        if completeness_score >= 100 and not missing_pillars:
             continue
-        remaining.append(gap)
+        tokens = [t for t in field.replace("/", " ").split() if len(t) > 2]
+        if field not in answers or any(t in m.casefold() for t in tokens for m in missing_pillars):
+            remaining.append(gap)
     return remaining
 
 

@@ -25,6 +25,8 @@ import {
 } from "lucide-react";
 import {
   AgentStepEvent,
+  Brief,
+  presentBrief,
   GapAnswerItem,
   GapItem,
   InterruptPayload,
@@ -96,10 +98,23 @@ export function Workspace() {
   const [activeSession, setActiveSession] = useState<SessionRecord | null>(null);
   const context = activeSession?.language_context;
   const conversation = context?.conversation_language;
-  const drafts = context?.output_language || conversation;
+  const drafts = activeSession?.structured_output._translation_pending ? "en-IN" : context?.output_language || conversation;
+  const [compact, setCompact] = useState(true);
+  const [preview, setPreview] = useState("");
+  const [presenting, setPresenting] = useState(false);
+  const run = useRef<AbortController | null>(null);
+  const [seconds, setSeconds] = useState(0);
   const inKannada = conversation === "kn-IN";
   const voice = useVoiceIntake(conversation || inputLanguage);
   const [isStreaming, setIsStreaming] = useState(false);
+  useEffect(() => {
+    if (!isStreaming) return;
+    const start = Date.now();
+    setSeconds(0);
+    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [isStreaming]);
+  useEffect(() => () => run.current?.abort(), []);
   const [agentSteps, setAgentSteps] = useState<AgentStepEvent[]>([]);
   const [routeUseCaseId, setRouteUseCaseId] = useState<string | null>(null);
   const [interruptData, setInterruptData] = useState<InterruptPayload | null>(null);
@@ -157,7 +172,13 @@ export function Workspace() {
   }, []);
 
   const attachStreamHandlers = useCallback(
-    () => ({
+    () => {
+      const controller = new AbortController();
+      run.current = controller;
+      setPreview("");
+      return {
+      signal: controller.signal,
+      onPreview: ({summary}: {summary: string}) => setPreview(summary),
       onRoute: (data: { use_case_id: string }) => {
         setRouteUseCaseId(data.use_case_id);
         setLiveStatus(`Organized as ${data.use_case_id}`);
@@ -187,7 +208,7 @@ export function Workspace() {
         setInterruptData(null);
         setIsStreaming(false);
         clearStagedInputs();
-        setActiveTab("followups");
+        setActiveTab(session.structured_output._brief ? "overview" : "followups");
         setLiveStatus("Your brief is ready.");
         void listSessions().then(setRecentSessions).catch(() => {});
       },
@@ -195,7 +216,7 @@ export function Workspace() {
         setErrorBanner(detail);
         setIsStreaming(false);
       },
-    }),
+    }; },
     [clearStagedInputs]
   );
 
@@ -221,6 +242,7 @@ export function Workspace() {
 
       try {
         const created = await createSession(cleaned, overrideUseCase, {
+          compact: compact && !options?.demo,
           requested_language: options?.demo ? "auto" : inputLanguage,
           output_language: options?.demo ? "auto" : outputLanguage,
           detected_language: options?.speech?.language,
@@ -246,7 +268,7 @@ export function Workspace() {
         setIsStreaming(false);
       }
     },
-    [attachStreamHandlers, clearStagedInputs, inputLanguage, outputLanguage]
+    [attachStreamHandlers, clearStagedInputs, inputLanguage, outputLanguage, compact]
   );
 
   const retryAnalysis = async () => {
@@ -447,7 +469,10 @@ export function Workspace() {
         transcript: draftTranscript.trim(),
       });
       setActiveSession(updated);
+      setRecentSessions(prev => prev.map(s => s.id === updated.id ? updated : s));
       setEditingTranscript(false);
+      setInterruptData(null);
+      setAgentSteps([]);
       setLiveStatus("Note saved.");
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Failed to save note edit");
@@ -500,7 +525,7 @@ export function Workspace() {
     clearStagedInputs();
     setTranscriptExpanded(false);
     setEditingTranscript(false);
-    setActiveTab("followups");
+    setActiveTab(sess.structured_output._brief ? "overview" : "followups");
     historyDialog.current?.close();
     window.scrollTo(0, 0);
   };
@@ -529,6 +554,21 @@ export function Workspace() {
   };
 
   const output = (activeSession?.structured_output || {}) as Record<string, unknown>;
+  const brief = output._brief as Brief | undefined;
+  const changePresentation = async (language: string, format?: ReviewFormat) => {
+    if (!activeSession || !brief || presenting || isStreaming) return;
+    setPresenting(true);
+    setErrorBanner(null);
+    try {
+      const updated = await presentBrief(activeSession.id, brief.version, language, format);
+      setActiveSession(prev => prev?.id === updated.id ? updated : prev);
+      setRecentSessions(prev => prev.map(s => s.id === updated.id ? updated : s));
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Unable to update the brief.");
+    } finally {
+      setPresenting(false);
+    }
+  };
   const turnLanguages = (output._follow_up_languages as string[] | undefined) || [];
   const followUps = (output._follow_ups as string[] | undefined) || [];
   const activeUseCaseId = routeUseCaseId || activeSession?.use_case_id || "generic";
@@ -766,6 +806,12 @@ export function Workspace() {
               <LanguageControls languages={languages} input={inputLanguage} output={outputLanguage}
                 onInput={setInputLanguage} onOutput={setOutputLanguage}
                 disabled={voice.isRecording || voice.isTranscribing || isStreaming} />
+              {["auto", "kn-IN", "en-IN"].includes(inputLanguage) && ["auto", "kn-IN", "en-IN"].includes(outputLanguage) &&
+                <label className="flex justify-center items-center gap-2 pb-3 text-sm text-ink-muted">
+                  <input type="checkbox" checked={compact} disabled={isStreaming || voice.isRecording || voice.isTranscribing}
+                    onChange={e => setCompact(e.target.checked)} />
+                  {kn ? "ತ್ವರಿತ ಸಾರಾಂಶ · ಕನ್ನಡ / English" : "Quick brief · Kannada & English"}
+                </label>}
               <form onSubmit={handleQuickSubmit} className="composer">
                 <label htmlFor="quick-note-input" className="visually-hidden">
                   Or type or paste a spoken note
@@ -845,7 +891,17 @@ export function Workspace() {
                 activeUseCaseId === "real_estate" ? (inKannada ? "ಆಸ್ತಿ ಭೇಟಿ" : "Property visit") : (inKannada ? "ಯೋಜನೆಯ ಸಾರಾಂಶ" : "Idea brief")}</h1>
             </div>
             <div className="studio-document">
-              {conversation && <details className="text-sm">
+              {brief && !isStreaming && <div className="flex flex-wrap items-center gap-2 mb-3">
+                <span className="text-sm text-ink-muted">{inKannada ? "ಸಾರಾಂಶ" : "Summary"} · v{brief.version}</span>
+                {["kn-IN", "en-IN"].map(lang => <button key={lang} type="button"
+                  aria-pressed={drafts === lang} className={drafts === lang ? "review-button primary" : "review-button"}
+                  disabled={presenting || drafts === lang} onClick={() => void changePresentation(lang)}>
+                  {lang === "kn-IN" ? "ಕನ್ನಡ" : "English"}
+                </button>)}
+                {presenting && <span role="status">{inKannada ? "ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ…" : "Preparing…"}</span>}
+                {!!output._translation_pending && <p role="alert">ಕನ್ನಡ ಅನುವಾದ ಲಭ್ಯವಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು ಕನ್ನಡ ಆಯ್ಕೆಮಾಡಿ.</p>}
+              </div>}
+              {!brief && conversation && <details className="text-sm">
                 <summary>{inKannada ? "ಭಾಷೆ ಬದಲಿಸಿ" : "Change language"}</summary>
                 <p>Start a new brief with the original note. Your existing drafts and updates stay in history.</p>
                 <button type="button" disabled={isStreaming || voice.isRecording || voice.isTranscribing}
@@ -858,7 +914,13 @@ export function Workspace() {
               </details>}
               {isStreaming && <div className="panel p-6" role="status">
                 <h2 className="font-editorial text-3xl">{agentSteps.at(-1)?.title || "Preparing your brief…"}</h2>
-                <p lang={conversation} dir="auto" className="mt-3 text-sm text-ink-muted">{activeSession.transcript}</p>
+                <p lang={preview ? "en-IN" : conversation} dir="auto" className="mt-3 text-sm text-ink-muted">{preview || activeSession.transcript}</p>
+                <div className="flex items-center gap-3 mt-3">
+                  <span className="text-sm text-ink-muted">{formatDuration(seconds)}</span>
+                  <button type="button" className="review-button" onClick={() => run.current?.abort(new Error("Analysis stopped. Your saved note is available."))}>
+                    {inKannada ? "ನಿಲ್ಲಿಸಿ" : "Stop analysis"}
+                  </button>
+                </div>
               </div>}
               {!isStreaming && !interruptData && (activeSession.status !== "completed" || !Object.keys(output).length) && (
                 <section className="panel grid gap-4 p-6">
@@ -1033,7 +1095,7 @@ export function Workspace() {
                       <p lang={drafts} dir="auto" className="mt-2 text-sm leading-relaxed text-[var(--text-primary)]">
                         {String(output.summary || "")}
                       </p>
-                      {drafts && !!output.summary && <Translation key={activeSession.id + String(output.summary)} text={String(output.summary)} source={drafts} />}
+                      {!brief && drafts && !!output.summary && <Translation key={activeSession.id + String(output.summary)} text={String(output.summary)} source={drafts} />}
                       {typeof output.scorecard_verdict === "string" &&
                         output.scorecard_verdict && (
                           <div className="mt-3 flex items-start gap-2 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)]">
@@ -1047,6 +1109,21 @@ export function Workspace() {
                     </div>
 
                     {/* Visual Coverage & Domain Charts */}
+                    {brief && <div className="flex flex-wrap gap-2">
+                      <button className="review-button primary" onClick={() => setActiveTab("gaps")}>
+                        {inKannada ? "ವಿವರ ಸೇರಿಸಿ ಅಥವಾ ಬದಲಿಸಿ" : "Add or correct details"} · {gapsList.length}
+                      </button>
+                      <button className="review-button" onClick={() => setActiveTab("followups")}>
+                        {inKannada ? "ಕರಡು ರಚಿಸಿ" : "Prepare a draft"}
+                      </button>
+                    </div>}
+                    {brief && brief.version > 1 && <details className="text-sm">
+                      <summary>{inKannada ? "ಬದಲಾವಣೆಗಳು" : "Change history"} · English</summary>
+                      {brief.history.map((turn, index) => <div className="mt-2" key={index}>
+                        <strong>v{index + 1}</strong>
+                        {Object.entries(turn).map(([key, item]) => <p key={key}>{key.replaceAll("_", " ")} · {item.status} · {item.value}</p>)}
+                      </div>)}
+                    </details>}
                     <ReadinessVisual
                       useCaseId={activeUseCaseId}
                       score={activeSession.completeness_score}
@@ -1258,8 +1335,15 @@ export function Workspace() {
                     hidden={activeTab !== "followups"}
                     className="draft-panel"
                   >
+                    {brief && <div className="flex flex-wrap gap-2 p-4">
+                      {(["whatsapp", "email", "note"] as const).map(format =>
+                        <button key={format} className="review-button" disabled={presenting}
+                          onClick={() => void changePresentation(drafts || "en-IN", format)}>
+                          {inKannada ? "ರಚಿಸಿ" : "Prepare"} {formatLabels[format]}
+                        </button>)}
+                    </div>}
                     <FollowUpDraftCards
-                      key={activeSession.id}
+                      key={activeSession.id + (drafts || "")}
                       session={activeSession}
                       isSpeakingTTS={isSpeakingTTS}
                       onSpeak={(text) => void handleSpeakOutput(text)}

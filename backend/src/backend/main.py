@@ -53,7 +53,10 @@ async def lifespan(app: FastAPI):
     else:
         logger.warning("neon_db_skipped", reason="DATABASE_URL not configured")
 
+    app.state.active_sessions = set()
     app.state.registry = build_default_registry()
+    # Quick briefs persist one final snapshot. No per-node Postgres checkpoints.
+    app.state.brief_graph = build_orchestrator_graph(app.state.router, registry=app.state.registry)
     app.state.repo = SessionRepository(db_manager.pool)
     app.state.demo_cache = DemoFixtureCache()
     app.state.response_cache = ResponseCache(

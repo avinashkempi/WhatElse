@@ -21,7 +21,7 @@ function generatedDrafts(session: SessionRecord): Partial<Record<ReviewFormat, s
     scope: session.use_case_id === "freelancer" ? get("summary") : "",
     visit: session.use_case_id === "real_estate" ? get("summary") : "",
     whatsapp: get("whatsapp_follow_up"),
-    email: email && subject ? `Subject: ${subject}\n\n${email}` : email,
+    email: email && subject ? `${session.language_context?.output_language === "kn-IN" ? "ವಿಷಯ" : "Subject"}: ${subject}\n\n${email}` : email,
     note: get("draft_action_message"),
   };
 }
@@ -182,13 +182,19 @@ export function FollowUpDraftCards({ session, ...speech }: Props) {
     };
   }, [pending, busy, refresh]);
   const generated = generatedDrafts(session);
+  const previousOutput = useRef(generated);
+  useEffect(() => {
+    const added = (Object.keys(generated) as ReviewFormat[]).find(key => generated[key] && !previousOutput.current[key]);
+    if (added) setSelected(added);
+    previousOutput.current = generated;
+  }, [generated]);
   const formats = (Object.keys(generated) as ReviewFormat[]).filter(f =>
     generated[f] || rows?.some(r => r.format === f));
   const active = selected && formats.includes(selected) ? selected : formats[0];
   return <div className="output-studio">
     {error && <div role="alert">{error} <button className={button} onClick={() => void refresh()}>Refresh</button></div>}
     {!rows && !error && <p>Loading drafts…</p>}
-    {rows && !formats.length && <p>No drafts yet. Add details to your note to generate a draft.</p>}
+    {rows && !formats.length && <p>{session.structured_output._brief ? "Choose a draft above." : "No drafts yet. Add details to your note to generate a draft."}</p>}
     {rows && formats.length > 1 && <div className="formats" role="group" aria-label="Output format">
       {formats.map(format => {
         const Icon = format === "email" ? Mail : format === "whatsapp" ? MessageCircle : FileText;

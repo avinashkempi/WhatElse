@@ -52,3 +52,11 @@ def score_generic_clarity(
     score = sum(weights[k] for k, ok in checks.items() if ok)
     missing = [missing_labels[k] for k, ok in checks.items() if not ok]
     return score, missing, checks
+
+BRIEF_FIELDS = {
+    "goal": ("Clear Goal", "What outcome do you want?", "ನಿಮ್ಮ ಉದ್ದೇಶವೇನು?"),
+    "details": ("Concrete Constraints", "Which details are confirmed?", "ಯಾವ ವಿವರಗಳು ಖಚಿತವಾಗಿವೆ?"),
+    "timeline": ("Timeline", "When should this happen?", "ಇದು ಯಾವಾಗ ನಡೆಯಬೇಕು?"),
+    "owners": ("Owners", "Who is responsible?", "ಜವಾಬ್ದಾರಿ ಯಾರದು?"),
+    "budget": ("Budget / Scale", "What is the budget or scale?", "ಬಜೆಟ್ ಅಥವಾ ಪ್ರಮಾಣ ಎಷ್ಟು?"),
+}

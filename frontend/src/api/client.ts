@@ -45,6 +45,7 @@ export interface Language {
 }
 
 export interface LanguagePreferences {
+  compact?: boolean;
   requested_language: string;
   output_language: string;
   detected_language?: string;
@@ -193,6 +194,7 @@ export async function transcribeAudio(
   const res = await fetch(apiUrl("/api/transcribe"), {
     method: "POST",
     body: form,
+    signal: AbortSignal.timeout(45000),
   });
   if (!res.ok) {
     const body = await res.text();
@@ -213,7 +215,23 @@ export async function synthesizeSpeech(text: string, language = "en-IN"): Promis
   return res.blob();
 }
 
+export interface Brief {
+  version: number;
+  history: Record<string, { value: string; status: string }>[];
+  summaries: Record<string, string>;
+}
+
+export async function presentBrief(id: string, version: number, language: string, format?: ReviewFormat) {
+  const data = await jsonFetch<{ session: SessionRecord }>(`/api/sessions/${id}/presentation`, {
+    method: "POST", body: JSON.stringify({ version, language, format }),
+    signal: AbortSignal.timeout(20000),
+  });
+  return data.session;
+}
+
 export interface StreamHandlers {
+  signal?: AbortSignal;
+  onPreview?: (data: { summary: string }) => void;
   onRoute?: (data: { use_case_id: string }) => void;
   onAgentStep?: (evt: AgentStepEvent) => void;
   onInterrupt?: (data: { session: SessionRecord; interrupt: InterruptPayload }) => void;
@@ -238,6 +256,7 @@ export async function streamAgentEndpoint(
   const res = await fetch(apiUrl(path), {
     method: "POST",
     headers,
+    signal: handlers.signal,
     body: body ? JSON.stringify(body) : undefined,
   });
 
@@ -250,6 +269,7 @@ export async function streamAgentEndpoint(
   const decoder = new TextDecoder();
   let buffer = "";
 
+  let finished = false;
   const dispatchBlock = (block: string) => {
     let eventName = "message";
     const dataLines: string[] = [];
@@ -262,7 +282,9 @@ export async function streamAgentEndpoint(
     }
     if (dataLines.length === 0) return;
     const parsed = JSON.parse(dataLines.join("\n"));
-    if (eventName === "route") handlers.onRoute?.(parsed);
+    if (["complete", "interrupt", "error"].includes(eventName)) finished = true;
+    if (eventName === "preview") handlers.onPreview?.(parsed);
+    else if (eventName === "route") handlers.onRoute?.(parsed);
     else if (eventName === "agent_step") handlers.onAgentStep?.(parsed);
     else if (eventName === "interrupt") handlers.onInterrupt?.(parsed);
     else if (eventName === "complete") handlers.onComplete?.(parsed);
@@ -280,6 +302,7 @@ export async function streamAgentEndpoint(
     }
   }
   if (buffer.trim()) dispatchBlock(buffer);
+  if (!finished) throw new Error("The connection ended early. Reopen the note or retry.");
 }
 
 export const formatLabels = {

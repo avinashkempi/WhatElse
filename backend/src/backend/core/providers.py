@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ import structlog
 from groq import AsyncGroq
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
+from langchain_core.runnables import RunnableConfig
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
 
@@ -205,7 +207,7 @@ async def execute_with_pool[T](
     operation: Callable[[str], Awaitable[T]],
 ) -> T:
     """Execute an async provider call rotating across all available keys in the pool."""
-    attempts = len(pool)
+    attempts = min(len(pool), 2)
     if attempts == 0:
         raise ProviderExhaustedError(pool.provider, "no keys configured")
 
@@ -213,7 +215,8 @@ async def execute_with_pool[T](
     for _ in range(attempts):
         key = await pool.acquire()
         try:
-            result = await operation(key)
+            async with asyncio.timeout(14):
+                result = await operation(key)
         except Exception as exc:  # classifies arbitrary SDK/HTTP failures
             last_exc = exc
             status = _extract_status_code(exc)
@@ -282,6 +285,7 @@ class ProviderRouter:
         structured_schema: type[Any] | None = None,
         temperature: float = 0.2,
         language_context: dict[str, Any] | None = None,
+        interactive: bool = False,
     ) -> LLMResult:
         """Route structured requests by language and tier."""
         chain: list[tuple[str, str]]
@@ -338,8 +342,11 @@ class ProviderRouter:
         else:
             chain.append(("sarvam", "sarvam-105b"))
 
+        if interactive:
+            chain = [("groq", self.settings.groq_fast_model), ("sarvam", "sarvam-105b"),
+                     ("gemini", self.settings.gemini_model)]
         callbacks = build_langchain_callbacks(self.settings)
-        config = {"callbacks": callbacks} if callbacks else None
+        config: RunnableConfig | None = {"callbacks": callbacks} if callbacks else None
         max_tokens = (
             self.settings.llm_fast_max_tokens
             if tier == "fast"
@@ -383,7 +390,8 @@ class ProviderRouter:
                 return await runnable.ainvoke(messages, config=config)
 
             try:
-                raw_result = await execute_with_pool(pool, _call)
+                async with asyncio.timeout(6 if interactive else 30):
+                    raw_result = await execute_with_pool(pool, _call)
                 if (
                     structured_schema is not None
                     and isinstance(raw_result, dict)
@@ -405,6 +413,7 @@ class ProviderRouter:
                 if language_context and structured_schema:
                     if output is None:
                         raise ValueError("Empty structured response")
+                    output = structured_schema.model_validate(output)
                     data = output.model_dump()
                     wrong = list(mismatched_prose(data, language_context))
                     if wrong:
@@ -446,7 +455,7 @@ class ProviderRouter:
                     cached_tokens=cached,
                     total_tokens=tot,
                 )
-            except (ProviderExhaustedError, ValueError) as exc:
+            except (ProviderExhaustedError, ValueError, TimeoutError) as exc:
                 logger.warning(
                     "invalid_provider_response",
                     provider=provider_name,
@@ -534,15 +543,19 @@ class ProviderRouter:
                 "api_key": api_key,
                 "model": model,
                 "temperature": temperature,
+                "max_retries": 0,
             }
             if max_tokens is not None:
                 kwargs["max_tokens"] = max_tokens
+            if model == "openai/gpt-oss-20b":
+                kwargs["reasoning_effort"] = "low"
             return ChatGroq(**kwargs)
         if provider == "gemini":
             kwargs = {
                 "google_api_key": api_key,
                 "model": model,
                 "temperature": temperature,
+                "max_retries": 0,
             }
             if max_tokens is not None:
                 kwargs["max_output_tokens"] = max_tokens
@@ -602,7 +615,7 @@ class ProviderRouter:
     async def _transcribe_groq(
         self, api_key: str, audio_bytes: bytes, filename: str, language: str | None
     ) -> TranscriptResult:
-        client = AsyncGroq(api_key=api_key)
+        client = AsyncGroq(api_key=api_key, max_retries=0)
         kwargs: dict[str, Any] = {
             "file": (filename, audio_bytes),
             "model": "whisper-large-v3-turbo",
@@ -736,10 +749,8 @@ class ProviderRouter:
                 except ProviderExhaustedError as exc:
                     errors.append(str(exc))
             elif prov == "edge-tts":
-                if (
-                    canonical(voice)
-                    and canonical(voice).lower() not in EDGE_VOICE_BY_LANG
-                ):
+                locale = canonical(voice)
+                if locale and locale.lower() not in EDGE_VOICE_BY_LANG:
                     raise RuntimeError("No matching voice available")
                 return await self._tts_edge(text, resolve_edge_voice(voice))
 
@@ -794,7 +805,7 @@ class ProviderRouter:
         communicate = edge_tts.Communicate(text, voice)
         chunks: list[bytes] = []
         async for event in communicate.stream():
-            if event.get("type") == "audio":
+            if event.get("type") == "audio" and "data" in event:
                 chunks.append(event["data"])
         return TTSResult(
             audio_bytes=b"".join(chunks),

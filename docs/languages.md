@@ -2,6 +2,14 @@
 
 The homepage lists 22 scheduled Indian languages and English. Select a conversation language for the microphone, uploads, typed notes and follow-up questions. The output selector can request a separate language for summaries and drafts. Changing language from the workspace starts another brief with the original note and preserves the old session.
 
+## Quick brief
+
+For Kannada and English, leave Quick brief enabled for a short conversation. The app keeps the original note, tries an English translation for Kannada, and uses one structured model call per turn in the normal case. If translation is unavailable or changes numbers, the model can work from the original. The English preview can appear before the Kannada summary. Check amounts and deadlines against the original before sharing.
+
+Use Open questions to fill gaps or correct a detail. Switch between Kannada and English on a completed quick brief to reuse the same facts. Generate drafts only when needed. Turn off Quick brief for the detailed workflow with historical memory. API clients opt in with `compact: true`.
+
+For the tested path, configure `SARVAM_API_KEYS` and `GROQ_API_KEYS` on the backend. Translation and fallback attempts can add requests. The translation limits below describe the detailed workflow.
+
 ## Providers and costs
 
 - Set `SARVAM_API_KEYS` for Saaras v4, Sarvam-105B, Sarvam Translate and Bulbul v3. One key is sufficient for the Kannada path. Paid usage may apply.

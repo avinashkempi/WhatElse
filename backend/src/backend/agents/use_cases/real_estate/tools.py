@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from backend.agents.use_cases.real_estate.schemas import PropertyExtract
+from backend.agents.validation import confirmed
 from backend.kannada import normalize_amounts
 
 
@@ -14,6 +15,8 @@ def _parse_indian_currency_inr(text: str | None) -> float | None:
     if not text:
         return None
     cleaned = normalize_amounts(text).replace(",", "").lower()
+    if "ಅಲ್ಲ" in cleaned or not confirmed(cleaned):
+        return None
     match = re.search(r"(\d+(?:\.\d+)?)\s*(cr|crore|crores|l|lac|lakh|lakhs|k)?", cleaned)
     if not match:
         return None
@@ -57,28 +60,28 @@ def score_property_readiness(extracted: PropertyExtract) -> tuple[int, list[str]
     score = 0
     missing: list[str] = []
 
-    if extracted.property_type or extracted.configuration:
+    if confirmed(extracted.property_type) or confirmed(extracted.configuration):
         score += 20
     else:
         missing.append("Property Type / Config")
 
-    if extracted.location and extracted.location.strip():
+    if confirmed(extracted.location):
         score += 20
     else:
         missing.append("Location / Micro-market")
 
-    if extracted.asking_or_budget and extracted.asking_or_budget.strip():
+    if confirmed(extracted.asking_or_budget):
         score += 25
     else:
         missing.append("Asking Price / Budget")
 
-    if extracted.legal_or_rera_status and extracted.legal_or_rera_status.strip():
+    if confirmed(extracted.legal_or_rera_status):
         score += 20
     else:
         missing.append("RERA / Title / OC Status")
 
-    if extracted.extra_costs_mentioned or (
-        extracted.possession_or_availability and extracted.possession_or_availability.strip()
+    if any(map(confirmed, extracted.extra_costs_mentioned)) or (
+        confirmed(extracted.possession_or_availability)
     ):
         score += 15
     else:
@@ -86,3 +89,20 @@ def score_property_readiness(extracted: PropertyExtract) -> tuple[int, list[str]
 
     metrics = calculate_price_metrics(extracted)
     return score, missing, metrics
+
+BRIEF_FIELDS = {
+    "property": ("Property Type / Config", "What kind of property is it?", "ಇದು ಯಾವ ರೀತಿಯ ಆಸ್ತಿ?"),
+    "location": ("Location", "Where is the property?", "ಆಸ್ತಿ ಎಲ್ಲಿದೆ?"),
+    "price": ("Asking Price", "What is the asking price or rent?", "ಬೆಲೆ ಅಥವಾ ಬಾಡಿಗೆ ಎಷ್ಟು?"),
+    "legal": ("RERA / Title", "Which documents were verified?", "ಯಾವ ದಾಖಲೆಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗಿದೆ?"),
+    "availability": ("Possession", "When is it available?", "ಯಾವಾಗ ಲಭ್ಯವಾಗುತ್ತದೆ?"),
+    "costs": ("Possession & Hidden Charges", "What other costs apply?", "ಹೆಚ್ಚುವರಿ ವೆಚ್ಚಗಳು ಯಾವುವು?"),
+    "area": ("", "What is the area in square feet?", "ವಿಸ್ತೀರ್ಣ ಎಷ್ಟು ಚದರ ಅಡಿ?"),
+    "observations": ("", "What stood out during the visit?", "ಭೇಟಿಯಲ್ಲಿ ಗಮನಿಸಿದ ವಿಷಯಗಳೇನು?"),
+}
+
+
+def brief_metrics(values: dict[str,str]) -> dict:
+    return {"price_metrics":calculate_price_metrics(PropertyExtract(
+        asking_or_budget=values.get("price"), area_sqft=values.get("area")
+    ))}

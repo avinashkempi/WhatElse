@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, Literal
 from uuid import uuid4
 
 import structlog
@@ -14,6 +16,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
+from backend.agents.brief import document, localize
 from backend.agents.registry import UseCaseRegistry
 from backend.api.ownership import workspace_key
 from backend.config import get_settings
@@ -23,12 +26,29 @@ from backend.languages import Preferences, detect
 
 logger = structlog.get_logger(__name__)
 
-router = APIRouter(prefix="/api", tags=["sessions"], dependencies=[Depends(workspace_key)])
+async def session_run(request: Request) -> AsyncIterator[None]:
+    """Hold the slot until streaming ends, including client disconnects."""
+    sid = request.path_params.get("session_id")
+    if not sid or request.method == "GET":
+        yield
+        return
+    slots = request.app.state.active_sessions
+    if sid in slots:
+        raise HTTPException(409, "This brief is already being updated.")
+    slots.add(sid)
+    try:
+        yield
+    finally:
+        slots.discard(sid)
+
+
+router = APIRouter(prefix="/api", tags=["sessions"], dependencies=[Depends(workspace_key), Depends(session_run)])
 
 
 class CreateSessionRequest(Preferences):
     """Payload for POST /api/sessions."""
 
+    compact: bool = False
     transcript: str = Field(..., min_length=1, max_length=20000)
     override_use_case: str | None = None
 
@@ -182,6 +202,7 @@ async def _load_session(request: Request, session_id: str) -> SessionRecord:
         rec = _get_memory_store(request).get(session_id)
     if rec is None or rec.owner_hash != request.state.owner:
         raise HTTPException(status_code=404, detail="Session not found.")
+    request.state.session_version = rec.updated_at
     return rec
 
 
@@ -192,9 +213,10 @@ async def _save_session_record(
 ) -> SessionRecord:
     repo: SessionRepository = request.app.state.repo
     if repo.pool is not None:
-        updated = await repo.update_session(session_id, **fields)
-        if updated is not None:
-            return updated
+        updated = await repo.update_session(session_id, expected_updated_at=request.state.session_version, **fields)
+        if updated is None:
+            raise HTTPException(409, "This session changed. Reopen it before trying again.")
+        return updated
     store = _get_memory_store(request)
     existing = store[session_id]
     data = existing.model_dump()
@@ -202,6 +224,7 @@ async def _save_session_record(
     for k, v in fields.items():
         if v is not None:
             data[k] = v
+    data["updated_at"] = datetime.now(UTC)
     updated = SessionRecord.model_validate(data)
     store[session_id] = updated
     return updated
@@ -294,6 +317,10 @@ async def _stream_cached_snapshot(
             tokens_saved=int(snapshot.get("tokens_used") or 0),
         )
         yield _sse_event("complete", {"session": saved.model_dump(mode="json")})
+    except TimeoutError:
+        yield _sse_event("error", {"detail":"Analysis timed out. Your saved note is available to retry."})
+    except HTTPException as exc:
+        yield _sse_event("error", {"detail":exc.detail})
     except Exception as exc:  # surface structured SSE error instead of hanging stream
         logger.exception("cached_stream_failed", session_id=session.id, error=str(exc))
         yield _sse_event("error", {"detail": str(exc)})
@@ -310,7 +337,9 @@ async def _stream_graph_execution(
     cache_key: str | None = None,
 ) -> AsyncIterator[dict[str, str]]:
     """Async generator yielding SSE events from a LangGraph orchestrator run."""
-    graph = request.app.state.graph
+    compact = session.language_context.get("compact", False)
+    graph = request.app.state.brief_graph if compact else request.app.state.graph
+    started = time.monotonic()
     config = {"configurable": {"thread_id": thread_id}}
 
     latest_route = session.use_case_id
@@ -325,13 +354,24 @@ async def _stream_graph_execution(
     total_tokens_used = 0
     cached_tokens_used = 0
 
-    try:
+    async def updates():
         async for chunk in graph.astream(
             graph_input,
             config=config,
             stream_mode="updates",
             subgraphs=True,
         ):
+            yield chunk
+
+    try:
+        iterator = updates()
+        deadline = started + (40 if compact else 100)
+        while True:
+            try:
+                async with asyncio.timeout(max(0, deadline - time.monotonic())):
+                    chunk = await anext(iterator)
+            except StopAsyncIteration:
+                break
             for node_name, node_out in _extract_node_updates(chunk):
                 if node_name == "__interrupt__":
                     raw_intr = (
@@ -369,6 +409,8 @@ async def _stream_graph_execution(
                     collected_trace.append(public_evt)
                     yield _sse_event("agent_step", public_evt)
 
+                if compact and "brief_update" in node_out:
+                    yield _sse_event("preview", {"summary":node_out["brief_update"]["summary"]})
                 if "completeness_score" in node_out:
                     latest_score = int(node_out["completeness_score"])
                 if "missing_gaps" in node_out:
@@ -417,6 +459,7 @@ async def _stream_graph_execution(
         saved = await _save_session_record(
             request,
             session.id,
+            thread_id=thread_id,
             use_case_id=latest_route,
             confidence=latest_conf,
             completeness_score=latest_score,
@@ -429,10 +472,11 @@ async def _stream_graph_execution(
             session_id=session.id,
             use_case_id=latest_route,
             status="completed",
+            duration_ms=round((time.monotonic()-started)*1000),
             total_tokens=total_tokens_used,
             cached_tokens=cached_tokens_used,
         )
-        if response_cache is not None and cache_key:
+        if response_cache is not None and cache_key and not latest_output.get("_translation_pending"):
             settings = get_settings()
             cached_output = dict(latest_output)
             cached_output.pop("_agent_trace", None)
@@ -454,9 +498,13 @@ async def _stream_graph_execution(
                 },
             )
         yield _sse_event("complete", {"session": saved.model_dump(mode="json")})
+    except TimeoutError:
+        yield _sse_event("error", {"detail":"Analysis timed out. Your saved note is available to retry."})
+    except HTTPException as exc:
+        yield _sse_event("error", {"detail":exc.detail})
     except Exception as exc:  # surface structured SSE error instead of hanging stream
-        logger.exception("agent_stream_failed", session_id=session.id, error=str(exc))
-        yield _sse_event("error", {"detail": str(exc)})
+        logger.exception("agent_stream_failed", session_id=session.id, kind=type(exc).__name__)
+        yield _sse_event("error", {"detail": "Could not process this update. Check the note and retry."})
 
 
 @router.get("/use-cases")
@@ -492,10 +540,12 @@ async def create_session(request: Request, payload: CreateSessionRequest) -> dic
     initial_uc = payload.override_use_case or "generic"
     if not payload.transcript.strip():
         raise HTTPException(422, "Transcript is empty")
+    context = payload.resolve(payload.transcript)
+    context["compact"] = payload.compact and {context["conversation_language"], context["output_language"]} <= {"kn-IN","en-IN"}
     rec = await repo.create_session(
         owner_hash=request.state.owner,
         transcript=payload.transcript.strip(),
-        language_context=payload.resolve(payload.transcript),
+        language_context=context,
         use_case_id=initial_uc,
     )
     if repo.pool is None:
@@ -519,6 +569,9 @@ async def update_session(
     """Save inline user edits to transcript or structured output."""
     session = await _load_session(request, session_id)
     context = session.language_context
+    if context.get("compact") and payload.structured_output is not None:
+        raise HTTPException(422, "Use the revision editor for generated documents.")
+    edits = {}
     if payload.transcript is not None:
         if not payload.transcript.strip() or len(payload.transcript) > 20000:
             raise HTTPException(422, "Invalid transcript length")
@@ -526,12 +579,17 @@ async def update_session(
             requested_language=context.get("requested_language", "auto"),
             output_language="auto" if context.get("match_output", True) else context["output_language"],
         ).resolve(payload.transcript)
+        context["compact"] = bool(session.language_context.get("compact")) and {context["conversation_language"], context["output_language"]} <= {"kn-IN","en-IN"}
+        if payload.transcript != session.transcript:
+            edits = {"thread_id": f"thread-{session.id}-{uuid4().hex[:8]}", "status":"active",
+                     "completeness_score":0, "missing_gaps":[],
+                     "structured_output":{"_follow_ups":session.structured_output.get("_follow_ups",[])}}
     updated = await _save_session_record(
         request,
         session_id,
         transcript=payload.transcript,
         language_context=context,
-        structured_output=payload.structured_output,
+        **(edits or {"structured_output":payload.structured_output}),
     )
     return {"session": updated.model_dump(mode="json")}
 
@@ -566,6 +624,8 @@ async def stream_session(
         request.headers.get("x-bypass-cache", "").strip().lower() == "true"
     )
     is_demo = cache.demo_cache.is_demo_transcript(session.transcript)
+    previous = session.structured_output.get("_follow_ups", [])
+    bypass = bypass or bool(previous)
 
     conversation = session.language_context.get("conversation_language", "en-IN")
     output = session.language_context.get("output_language", conversation)
@@ -599,7 +659,7 @@ async def stream_session(
         cache_key = build_cache_key(
             prompt_version=settings.cache_prompt_version,
             override_use_case=override_use_case,
-            model_signature=f"{request.state.owner}|{model_sig}|{conversation}|{output}|indic-v1",
+            model_signature=f"{request.state.owner}|{model_sig}|{conversation}|{output}|indic-v2|{session.language_context.get('compact', False)}",
             transcript=session.transcript,
         )
         if not bypass:
@@ -618,6 +678,7 @@ async def stream_session(
     graph_input: dict[str, Any] = {
         "session_id": session.id,
         "thread_id": session.thread_id,
+        "follow_up_answers":previous,
         "transcript": session.transcript,
         "language_context": session.language_context,
         "skip_memory_index": is_demo,
@@ -676,8 +737,9 @@ async def refine_session(
 
     session = await _load_session(request, session_id)
     new_thread_id = f"thread-{session.id}-{uuid4().hex[:6]}"
-    await _update_thread_id(request, session.id, new_thread_id)
-    session = await _load_session(request, session_id)
+    if not session.language_context.get("compact"):
+        await _update_thread_id(request, session.id, new_thread_id)
+        session = await _load_session(request, session_id)
 
     prior_follow_ups = list((session.structured_output or {}).get("_follow_ups") or [])
     updated_follow_ups = [*prior_follow_ups, consolidated]
@@ -721,8 +783,9 @@ async def switch_use_case(
         )
     session = await _load_session(request, session_id)
     new_thread_id = f"thread-{session.id}-{uuid4().hex[:6]}"
-    await _update_thread_id(request, session.id, new_thread_id)
-    session = await _load_session(request, session_id)
+    if not session.language_context.get("compact"):
+        await _update_thread_id(request, session.id, new_thread_id)
+        session = await _load_session(request, session_id)
 
     cache = _get_response_cache(request)
     is_demo = cache.demo_cache.is_demo_transcript(session.transcript)
@@ -745,3 +808,39 @@ async def switch_use_case(
             follow_ups=prior_follow_ups,
         )
     )
+
+
+class PresentationRequest(BaseModel):
+    language: Literal["kn-IN", "en-IN"]
+    format: Literal["email", "whatsapp", "note"] | None = None
+    version: int = Field(ge=1)
+
+
+@router.post("/sessions/{session_id}/presentation")
+async def present_session(request: Request, session_id: str, payload: PresentationRequest) -> dict:
+    """Change a summary or compose a draft without re-extracting facts or editing approvals."""
+    session = await _load_session(request, session_id)
+    output = session.model_copy(deep=True).structured_output
+    brief = output.get("_brief")
+    if not session.language_context.get("compact") or not brief or brief["version"] != payload.version:
+        raise HTTPException(409, "Reopen the current brief before changing its output.")
+    summaries = brief["summaries"]
+    language = payload.language
+    if language not in summaries:
+        try:
+            summaries[language] = await localize(request.app.state.router, summaries["en-IN"])
+        except (RuntimeError, TimeoutError, ValueError) as exc:
+            raise HTTPException(502, "Kannada translation unavailable. The English summary is saved.") from exc
+    output["summary"] = summaries[language]
+    output.pop("_translation_pending", None)
+    for key in ("email_subject", "email_follow_up", "whatsapp_follow_up", "draft_action_message"):
+        output.pop(key, None)
+    drafts = brief.setdefault("drafts", {}).setdefault(language, {})
+    if payload.format:
+        fields = request.app.state.registry.get(session.use_case_id).brief_fields
+        questions = [fields[g["field"]][2 if language == "kn-IN" else 1] for g in output["gaps"]]
+        drafts.update(document({**output, "prioritized_questions":questions}, language, payload.format))
+    output.update(drafts)
+    context = {**session.language_context, "output_language":language, "match_output":False}
+    saved = await _save_session_record(request, session_id, structured_output=output, language_context=context)
+    return {"session":saved.model_dump(mode="json")}

@@ -93,12 +93,11 @@ def detect(text: str) -> str | None:
         len(
             words
             & {
+                "naale", "mugisi", "ivattu", "bekilla", "beku", "bekagutte", "maadi", "bekide",
                 "nanage",
                 "nange",
-                "beku",
                 "bekagide",
                 "mane",
-                "maadi",
                 "maadbeku",
                 "illa",
                 "ide",
@@ -107,7 +106,6 @@ def detect(text: str) -> str | None:
                 "alli",
                 "laksha",
                 "matte",
-                "bekilla",
             }
         )
         >= 2
@@ -213,8 +211,8 @@ def mismatched_prose(data: dict, context: dict):
         else:
             code = language.split("-")[0]
             scripts = _SCRIPTS.get(code, {code})
-            matches = any(
-                BLOCKS.get(ord(c) & ~127) in scripts and c.isalpha() for c in value
-            )
+            native = sum(BLOCKS.get(ord(c) & ~127) in scripts and c.isalpha() for c in value)
+            other = re.sub(r"\b(?:React|Shopify|Razorpay|WhatsApp|UPI|API|UI|UX|BHK)\b","",value, flags=re.IGNORECASE)
+            matches = native > 0 and native * 3 >= len(re.findall("[a-zA-Z]",other))
         if not matches:
             yield obj, key, language

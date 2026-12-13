@@ -17,6 +17,11 @@ class UseCaseSpec:
     examples: list[str] = field(default_factory=list)
     confidence_threshold: float = 0.75
     build_subgraph: Callable[..., Any] | None = None
+    normalize_updates: Callable[[dict], None] | None = None
+    matches_note: Callable[[str], bool] | None = None
+    brief_metrics: Callable[[dict[str,str]], dict] | None = None
+    extract_terms: Callable[[str], dict[str, tuple[str,str]]] | None = None
+    brief_fields: dict[str, tuple[str, str, str]] = field(default_factory=dict)
 
 
 class UseCaseRegistry:
@@ -69,13 +74,33 @@ class UseCaseRegistry:
 def build_default_registry() -> UseCaseRegistry:
     """Create the default registry with 'freelancer', 'real_estate', and 'generic'."""
     from backend.agents.use_cases.freelancer.graph import build_freelancer_subgraph
+    from backend.agents.use_cases.freelancer.tools import (
+        BRIEF_FIELDS as freelancer_fields,
+    )
+    from backend.agents.use_cases.freelancer.tools import brief_metrics as scope_metrics
+    from backend.agents.use_cases.freelancer.tools import (
+        explicit_terms,
+        normalize_updates,
+        project_note,
+    )
     from backend.agents.use_cases.generic.graph import build_generic_subgraph
+    from backend.agents.use_cases.generic.tools import BRIEF_FIELDS as generic_fields
     from backend.agents.use_cases.real_estate.graph import build_real_estate_subgraph
-
+    from backend.agents.use_cases.real_estate.tools import (
+        BRIEF_FIELDS as real_estate_fields,
+    )
+    from backend.agents.use_cases.real_estate.tools import (
+        brief_metrics as property_metrics,
+    )
     registry = UseCaseRegistry()
     registry.register(
         UseCaseSpec(
             id="freelancer",
+            brief_fields=freelancer_fields,
+            extract_terms=explicit_terms,
+            matches_note=project_note,
+            normalize_updates=normalize_updates,
+            brief_metrics=scope_metrics,
             title="Freelancer Brief",
             description=(
                 "Client project briefs, freelance software/design/consulting scopes, "
@@ -92,6 +117,8 @@ def build_default_registry() -> UseCaseRegistry:
     registry.register(
         UseCaseSpec(
             id="real_estate",
+            brief_fields=real_estate_fields,
+            brief_metrics=property_metrics,
             title="Real Estate Site Visit",
             description=(
                 "Apartment, villa, plot, or commercial property site visits, rent or purchase "
@@ -108,6 +135,7 @@ def build_default_registry() -> UseCaseRegistry:
     registry.register(
         UseCaseSpec(
             id="generic",
+            brief_fields=generic_fields,
             title="Universal Gap Finder",
             description=(
                 "Fallback for any general spoken note, brainstorm, decision, plan, or request "

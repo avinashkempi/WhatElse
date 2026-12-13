@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, LiteralString
 from uuid import uuid4
 
+from psycopg import sql
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field
 
@@ -131,6 +132,8 @@ class SessionRepository:
         self,
         session_id: str,
         *,
+        expected_updated_at: datetime | None = None,
+        thread_id: str | None = None,
         use_case_id: str | None = None,
         confidence: float | None = None,
         transcript: str | None = None,
@@ -144,9 +147,12 @@ class SessionRepository:
         if self.pool is None:
             return None
 
-        updates: list[str] = ["updated_at = now()"]
+        updates: list[LiteralString] = ["updated_at = now()"]
         params: list[Any] = []
 
+        if thread_id is not None:
+            updates.append("thread_id = %s")
+            params.append(thread_id)
         if use_case_id is not None:
             updates.append("use_case_id = %s")
             params.append(use_case_id)
@@ -173,14 +179,18 @@ class SessionRepository:
             params.append(status)
 
         params.append(session_id)
-        query = f"""
+        guard = ""
+        if expected_updated_at is not None:
+            guard = " AND updated_at = %s"
+            params.append(expected_updated_at)
+        query = sql.SQL("""
             UPDATE sessions
-            SET {', '.join(updates)}
-            WHERE id = %s
+            SET {}
+            WHERE id = %s{}
             RETURNING id, thread_id, owner_hash, use_case_id, confidence, transcript, language_context,
                       structured_output, missing_gaps, completeness_score,
                       status, created_at, updated_at
-        """
+        """).format(sql.SQL(", ").join(map(sql.SQL, updates)), sql.SQL(guard))
         async with self.pool.connection() as conn, conn.cursor() as cur:
             await cur.execute(query, params)
             row = await cur.fetchone()

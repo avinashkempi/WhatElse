@@ -13,8 +13,14 @@ async function transcribe(blob: Blob, filename: string, language: string): Promi
   const mono = await decodeLongAudio(blob);
   if (!mono) return transcribeAudio(blob, filename, language);
   const parts: VoiceTranscription[] = [];
-  for (const chunk of segments(mono)) {
-    parts.push(await transcribeAudio(chunk, "part.wav", language));
+  // Keep ordering stable and limit in-flight uploads even on long recordings.
+  const chunks = segments(mono);
+  for (;;) {
+    const first = chunks.next();
+    if (first.done) break;
+    const second = chunks.next();
+    const pair = second.done ? [first.value] : [first.value, second.value];
+    parts.push(...await Promise.all(pair.map(chunk => transcribeAudio(chunk, "part.wav", language))));
   }
   const dominant = parts.reduce((best, part) => part.text.length > best.text.length ? part : best);
   const mixed = parts.some(part => part.language !== dominant.language);
