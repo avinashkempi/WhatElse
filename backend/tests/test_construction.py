@@ -88,6 +88,17 @@ def test_house_to_review(monkeypatch, cached):
                     ConstructionFact(key=k, value=v, kannada=kn, status="confirmed")
                     for k, v, kn in items
                 ]
+                + [
+                    ConstructionFact(
+                        key="costs", value="", kannada="", status="unconfirmed"
+                    ),
+                    ConstructionFact(
+                        key="area",
+                        value="Area not specified.",
+                        kannada="",
+                        status="unconfirmed",
+                    ),
+                ]
             ),
             "mock",
             "local",
@@ -122,6 +133,7 @@ def test_house_to_review(monkeypatch, cached):
         )
         rec = client.get(path).json()["session"]
         assert rec["use_case_id"] == "real_estate" and rec["completeness_score"] == 100
+        assert rec["structured_output"]["gaps"] == rec["missing_gaps"] == []
         for lang, term in [
             ("en-IN", "Interior work is excluded"),
             ("kn-IN", "ಒಳಾಂಗಣ ಕೆಲಸ ಸೇರಿಲ್ಲ"),

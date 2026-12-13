@@ -136,4 +136,4 @@ class ConstructionFact(BaseModel):
 
 
 class ConstructionUpdate(BaseModel):
-    changes: list[ConstructionFact] = Field(min_length=1, max_length=16)
+    changes: list[ConstructionFact] = Field(max_length=16)

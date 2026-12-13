@@ -338,6 +338,10 @@ def reconcile(changed: dict, evidence: str, version: int) -> None:
             record(key, "", "", "conflicting")
 
     for line in lines:
+        # Card submissions prefix the spoken answer with its stable field key.
+        label, separator, answer = line.partition(": ")
+        if separator and label in FIELDS:
+            line = answer.strip()
         house = re.search(r"(\d+) कमरों (?:का|वाला) (घर|मकान) (?:बनाना|बनवाना) है$", line)
         if house and changed.get("property", {}).get("status") != "confirmed":
             record(
@@ -348,16 +352,16 @@ def reconcile(changed: dict, evidence: str, version: int) -> None:
         rooms = re.search(r"(\d+)\s*ಬೆಡ್[‌ ]?ರೂ(?:ಮ್|ಂ)\s+ಮನೆ\s*ಕಟ್ಟಿಸಬೇಕು$", line)
         if rooms and changed.get("property", {}).get("status") != "confirmed":
             record("property", f"Build a {rooms[1]}-bedroom house", rooms[0])
-        if re.fullmatch(r"(?:ನಕ್ಷೆ ಮತ್ತು )?ಅನುಮತಿಗಳನ್ನು ನಾನು ಪಡೆಯುತ್ತೇನೆ", line):
+        if re.fullmatch(r"(?:ನಕ್ಷೆ ಮತ್ತು )?ಅನುಮತಿಗಳನ್ನು ನಾನ[ುೇ] ಪಡೆಯುತ್ತೇನೆ", line):
             plans = "plans and " if "ನಕ್ಷೆ" in line else ""
             record(
                 "legal",
                 f"The client will obtain {plans}permissions",
-                line.replace("ನಾನು ಪಡೆಯುತ್ತೇನೆ", "ಗ್ರಾಹಕರು ಪಡೆಯುತ್ತಾರೆ"),
+                re.sub(r"ನಾನ[ುೇ] ಪಡೆಯುತ್ತೇನೆ", "ಗ್ರಾಹಕರು ಪಡೆಯುತ್ತಾರೆ", line),
             )
         if re.fullmatch(r"ಒಳಾಂಗಣ ಕೆಲಸ(?:ಗಳು)? ಸೇರಿಲ್ಲ", line):
             record("exclusions", "Interior work is excluded", line)
-        if re.fullmatch(r"ಪ್ರತಿ ಹಂತ ಮುಗಿದ ಮೇಲೆ ಪಾವತಿ ಮಾಡುತ್ತೇನೆ", line):
+        if re.fullmatch(r"ಪ್ರತಿ ಹಂತ ಮುಗಿದ (?:ಮೇಲೆ|ನಂತರ) ಪಾವತಿ ಮಾಡುತ್ತೇನೆ", line):
             record(
                 "payment",
                 "The client will pay after each stage",

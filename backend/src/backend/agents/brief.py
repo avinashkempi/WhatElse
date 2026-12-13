@@ -146,6 +146,15 @@ def _merge(prior: dict, update: BriefUpdate | ConstructionUpdate, spec: UseCaseS
             continue
         value = item.value.strip()
         status = item.status
+        # Extractors sometimes emit placeholders for every omitted field.
+        # Absence is not a correction, even on a mixed card + free-text turn.
+        if status != "removed" and (
+            not value or re.fullmatch(
+                r"(?:[\w /-]+ (?:is |was )?)?not (?:provided|mentioned|specified|given)[.]?",
+                value, re.IGNORECASE,
+            )
+        ):
+            continue
         if status == "confirmed" and not confirmed(value):
             status = "unconfirmed"
         if item.key in {"budget", "price"} and status == "confirmed":
@@ -156,6 +165,8 @@ def _merge(prior: dict, update: BriefUpdate | ConstructionUpdate, spec: UseCaseS
             # A correction must be supported by this turn, never an old amount.
             amounts = {n for n in _numbers(value) if float(n) >= 1000}
             if amounts - _numbers(evidence).keys():
+                if facts.get(item.key, {}).get("status") == "confirmed":
+                    continue
                 status = "conflicting"
         if building and status == "confirmed":
             if item.key in {"budget", "materials", "labour"} and not construction.amount(value):
@@ -189,8 +200,8 @@ def _merge(prior: dict, update: BriefUpdate | ConstructionUpdate, spec: UseCaseS
     # A card-only submission must not overwrite unrelated facts repeated by the model.
     if answered_fields:
         changed = {key: item for key, item in changed.items() if key in answered_fields}
-    if not changed:
-        raise ValueError("No recognized requirements")
+    # An empty extraction still produces a reviewable brief. Never invent
+    # confirmed answers to fill the remaining fields.
     facts.update(changed)
     return {"facts":facts, "version":version, "history":[*prior.get("history", []), changed]}
 
@@ -280,6 +291,8 @@ def add_brief_nodes(graph, router: ProviderRouter, registry: UseCaseRegistry):
         prompt = construction.RULES if building else RULES
         prompt += "\nInterpret short and transliterated answers in the saved conversation language. Keep the required output fields and languages."
         rates = construction.rate_update(evidence, prior) if building else None
+        if prior:
+            prompt += "\nDo not return unchanged fields or mark earlier facts missing because they were omitted from this update."
         if answered:
             prompt += "\nOnly update answered_fields. Match short answers to their original field keys."
         if rates:

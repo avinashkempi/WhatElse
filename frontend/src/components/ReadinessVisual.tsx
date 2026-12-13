@@ -29,6 +29,7 @@ interface ReadinessVisualProps {
 interface PillarDef {
   label: string;
   matchKey: string;
+  field?: string;
   icon: typeof Target;
 }
 
@@ -36,16 +37,16 @@ const DOMAIN_PILLARS: Record<string, PillarDef[]> = {
   freelancer: [
     { label: "Deliverables", matchKey: "Deliverables", icon: Layers },
     { label: "Timeline", matchKey: "Timeline", icon: Calendar },
-    { label: "Budget", matchKey: "Budget", icon: Wallet },
+    { label: "Budget", matchKey: "Budget", field: "budget", icon: Wallet },
     { label: "Acceptance", matchKey: "Acceptance", icon: FileCheck2 },
-    { label: "Boundaries", matchKey: "Exclusions", icon: ShieldCheck },
+    { label: "Boundaries", matchKey: "Exclusions", field: "exclusions", icon: ShieldCheck },
   ],
   real_estate: [
     { label: "Property", matchKey: "Property", icon: Home },
     { label: "Location", matchKey: "Location", icon: MapPin },
     { label: "Pricing", matchKey: "Asking", icon: IndianRupee },
     { label: "Legal / RERA", matchKey: "RERA", icon: ShieldCheck },
-    { label: "Possession", matchKey: "Possession", icon: Calendar },
+    { label: "Possession", matchKey: "Possession", field: "availability", icon: Calendar },
   ],
   generic: [
     { label: "Goal", matchKey: "Goal", icon: Target },
@@ -165,8 +166,12 @@ export function ReadinessVisual({
   const status = getQualitativeStatus(score);
   const lowerMissing = missingPillars.map((m) => m.toLowerCase());
 
+  // Composite labels such as "Budget & Payment Terms" overlap other pillars.
+  const facts = (output._brief as { facts?: Record<string, { status: string }> } | undefined)?.facts;
   const pillarStates = pillars.map((p) => {
-    const isMissing = lowerMissing.some((m) => m.includes(p.matchKey.toLowerCase()));
+    const isMissing = facts && p.field
+      ? facts[p.field]?.status !== "confirmed"
+      : lowerMissing.some((m) => m.includes(p.matchKey.toLowerCase()));
     return { ...p, covered: !isMissing };
   });
 

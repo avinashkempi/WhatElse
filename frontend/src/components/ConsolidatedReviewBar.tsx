@@ -15,7 +15,6 @@ interface ConsolidatedReviewBarProps {
   isTranscribingExtra: boolean;
   micBusyElsewhere: boolean;
   isStreaming: boolean;
-  isInterruptMode?: boolean;
 }
 
 export function ConsolidatedReviewBar({
@@ -31,7 +30,6 @@ export function ConsolidatedReviewBar({
   isTranscribingExtra,
   micBusyElsewhere,
   isStreaming,
-  isInterruptMode = false,
 }: ConsolidatedReviewBarProps) {
   const t = wording(language);
   const hasAnything = stagedAnswers.length > 0 || Boolean(extraNote.trim());
@@ -143,14 +141,14 @@ export function ConsolidatedReviewBar({
               )}
             </button>
 
-            {isInterruptMode && onSkip && (
+            {onSkip && !hasAnything && (
               <button
                 type="button"
-                disabled={isStreaming}
+                disabled={isStreaming || micBusyElsewhere || isRecordingExtra || isTranscribingExtra}
                 onClick={onSkip}
                 className="inline-flex min-h-9 items-center rounded-sm border border-[var(--border-subtle)] px-3 py-1.5 font-mono text-xs text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40"
               >
-                {t("Skip for now", "ಈಗ ಬಿಟ್ಟುಬಿಡಿ", "अभी छोड़ें")}
+                {t("Finish without answers", "ಉತ್ತರಗಳಿಲ್ಲದೆ ಮುಗಿಸಿ", "बिना जवाब के पूरा करें")}
               </button>
             )}
           </div>

@@ -172,3 +172,86 @@ def test_hindi_explicit_amounts_survive_partial_extraction():
         "subtotal": 3500000,
         "difference": 500000,
     }
+
+
+@pytest.mark.parametrize("count", [1, 3])
+def test_single_construction_review(client, monkeypatch, count):
+    """Card labels must not prevent recovery of omitted Kannada answers."""
+    router = client.app.state.router
+    calls = []
+
+    async def invoke(messages, **kwargs):
+        calls.append(json.loads(messages[-1].content))
+        # An unrelated model change must not overwrite the confirmed budget.
+        return LLMResult(
+            ConstructionUpdate(
+                changes=[
+                    ConstructionFact(
+                        key="budget",
+                        value="INR 9000000",
+                        kannada="₹9000000",
+                        status="confirmed",
+                    )
+                ]
+            ),
+            "mock",
+            "test",
+        )
+
+    async def translate(*args):
+        raise RuntimeError("Native fallback")
+
+    monkeypatch.setattr(router, "invoke_llm", invoke)
+    monkeypatch.setattr(router, "translate", translate)
+    note = "ಮನೆ ಕಟ್ಟಿಸಬೇಕು. ಬಜೆಟ್ ನಲವತ್ತು ಲಕ್ಷ."
+    rec = client.post(
+        "/api/sessions", json={"transcript": note, "compact": True}
+    ).json()["session"]
+    path = "/api/sessions/" + rec["id"]
+    assert "event: complete" in client.post(path + "/stream").text
+    answers = [
+        {"field": "legal", "answer": "ನಕ್ಷೆ ಮತ್ತು ಅನುಮತಿಗಳನ್ನು ನಾನೇ ಪಡೆಯುತ್ತೇನೆ."},
+        {"field": "exclusions", "answer": "ಒಳಾಂಗಣ ಕೆಲಸ ಸೇರಿಲ್ಲ."},
+        {"field": "payment", "answer": "ಪ್ರತಿ ಹಂತ ಮುಗಿದ ನಂತರ ಪಾವತಿ ಮಾಡುತ್ತೇನೆ."},
+    ][:count]
+    stream = client.post(path + "/refine", json={"answers": answers}).text
+    assert "event: complete" in stream and "event: interrupt" not in stream
+    assert len(calls) == 2
+    saved = client.get(path).json()["session"]
+    output = saved["structured_output"]
+    assert saved["status"] == "completed"
+    assert saved["completeness_score"] == (1 + count) * 10
+    assert output["construction"]["budget"] == 4000000
+    assert set(output["_brief"]["history"][-1]) == {a["field"] for a in answers}
+    assert saved["missing_gaps"] == output["prioritized_questions"] == []
+    assert len(output["gaps"]) == 9 - count
+    draft = client.post(
+        path + "/presentation",
+        json={"version": 2, "language": "en-IN", "format": "whatsapp"},
+    ).json()["session"]["structured_output"]["whatsapp_follow_up"]
+    assert "permissions" in draft and "?" not in draft
+
+
+@pytest.mark.parametrize("skip", [False, True])
+def test_empty_construction_extraction_only_asks_once(client, monkeypatch, skip):
+    async def invoke(*args, **kwargs):
+        return LLMResult(ConstructionUpdate(changes=[]), "mock", "test")
+
+    monkeypatch.setattr(client.app.state.router, "invoke_llm", invoke)
+    rec = client.post(
+        "/api/sessions", json={"transcript": "House construction."}
+    ).json()["session"]
+    path = "/api/sessions/" + rec["id"]
+    assert "event: complete" in client.post(path + "/stream").text
+    initial = client.get(path).json()["session"]
+    assert len(initial["missing_gaps"]) == 10
+    if skip:
+        result = client.post(path + "/resume", json={"answer": "skip"})
+    else:
+        result = client.post(
+            path + "/refine", json={"follow_up": "Nothing confirmed yet."}
+        )
+    assert "event: complete" in result.text
+    saved = client.get(path).json()["session"]
+    assert saved["completeness_score"] == 0 and saved["missing_gaps"] == []
+    assert saved["structured_output"]["_brief"]["facts"] == {}

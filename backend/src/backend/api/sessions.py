@@ -327,6 +327,12 @@ async def _stream_cached_snapshot(
         yield _sse_event("error", {"detail": str(exc)})
 
 
+def _close_questions(output: dict[str, Any]) -> None:
+    """Keep output.gaps as the coverage audit, separate from actionable questions."""
+    output["_clarification_complete"] = True
+    output["prioritized_questions"] = []
+
+
 async def _stream_graph_execution(
     request: Request,
     session: SessionRecord,
@@ -457,6 +463,10 @@ async def _stream_graph_execution(
                 },
             )
             return
+
+        if existing_follow_ups or isinstance(graph_input, Command):
+            _close_questions(latest_output)
+            latest_gaps = []
 
         saved = await _save_session_record(
             request,
@@ -711,6 +721,20 @@ async def resume_session(
         payload.answers,
         default_if_empty="skip",
     )
+    if session.language_context.get("compact"):
+        # Compact briefs have no suspended graph. Skipping needs no extraction.
+        output = dict(session.structured_output)
+        if consolidated != "skip" or not output.get("_brief") or not session.missing_gaps:
+            raise HTTPException(409, "No open review to skip.")
+        _close_questions(output)
+        # Drafts prepared before skipping may contain the old questions.
+        output["_brief"] = {**output["_brief"], "drafts": {}}
+        for key in ("email_subject", "email_follow_up", "whatsapp_follow_up", "draft_action_message"):
+            output.pop(key, None)
+        saved = await _save_session_record(
+            request, session.id, structured_output=output, missing_gaps=[], status="completed"
+        )
+        return EventSourceResponse(iter([_sse_event("complete", {"session": saved.model_dump(mode="json")})]))
     return EventSourceResponse(
         _stream_graph_execution(
             request,
@@ -841,7 +865,7 @@ async def present_session(request: Request, session_id: str, payload: Presentati
     drafts = brief.setdefault("drafts", {}).setdefault(language, {})
     if payload.format:
         fields = construction.FIELDS if "construction" in output else request.app.state.registry.get(session.use_case_id).brief_fields
-        questions = [question_for(fields[g["field"]], language) for g in output["gaps"]]
+        questions = [question_for(fields[g["field"]], language) for g in session.missing_gaps]
         drafts.update(document({**output, "prioritized_questions":questions}, language, payload.format))
     output.update(drafts)
     context = {**session.language_context, "output_language":language, "match_output":False}

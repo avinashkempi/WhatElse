@@ -212,7 +212,7 @@ export function Workspace() {
         setInterruptData(null);
         setIsStreaming(false);
         clearStagedInputs();
-        setActiveTab(session.structured_output._brief ? "overview" : "followups");
+        setActiveTab(session.structured_output._brief && !session.structured_output._clarification_complete ? "overview" : "followups");
         setLiveStatus("Your brief is ready.");
         void listSessions().then(setRecentSessions).catch(() => {});
       },
@@ -573,8 +573,9 @@ export function Workspace() {
   const followUps = (output._follow_ups as string[] | undefined) || [];
   const activeUseCaseId = routeUseCaseId || activeSession?.use_case_id || "generic";
   const missingPillars = (output.missing_pillars as string[] | undefined) || [];
-  const gapsList: GapItem[] =
-    (output.gaps as GapItem[] | undefined) || activeSession?.missing_gaps || [];
+  const reviewed = Boolean(output._clarification_complete || followUps.length);
+  const gapsList: GapItem[] = reviewed ? [] : activeSession?.missing_gaps ?? [];
+  const incomplete = reviewed && (activeSession?.completeness_score ?? 0) < 100;
   const interruptGaps: GapItem[] = interruptData
     ? interruptData.gaps?.length
       ? interruptData.gaps
@@ -1159,7 +1160,6 @@ export function Workspace() {
                       voice.isTranscribing
                     }
                     isStreaming={isStreaming}
-                    isInterruptMode
                   />
                 </section>
               )}
@@ -1178,7 +1178,8 @@ export function Workspace() {
                         { id: "overview", label: t("Overview", "ಸಾರಾಂಶ", "सारांश") },
                         {
                           id: "gaps",
-                          label: t("Open questions", "ಉಳಿದ ಪ್ರಶ್ನೆಗಳು", "बाकी सवाल"),
+                          label: gapsList.length ? t("Open questions", "ಉಳಿದ ಪ್ರಶ್ನೆಗಳು", "बाकी सवाल")
+                            : t("Update details", "ವಿವರಗಳನ್ನು ನವೀಕರಿಸಿ", "विवरण अपडेट करें"),
                           hasDot: gapsList.length > 0,
                         },
                       ] as const
@@ -1258,7 +1259,7 @@ export function Workspace() {
                     {brief && (
                       <div className="flex flex-wrap gap-2">
                         <button type="button" className="review-button compact primary" onClick={() => setActiveTab("gaps")}>
-                          {t("Add or correct details", "ವಿವರ ಸೇರಿಸಿ ಅಥವಾ ಬದಲಿಸಿ", "विवरण जोड़ें या सुधारें")} · {gapsList.length}
+                          {t("Add or correct details", "ವಿವರ ಸೇರಿಸಿ ಅಥವಾ ಬದಲಿಸಿ", "विवरण जोड़ें या सुधारें")}{gapsList.length > 0 && ` · ${gapsList.length}`}
                         </button>
                         <button type="button" className="review-button compact" onClick={() => setActiveTab("followups")}>
                           {t("Prepare a draft", "ಕರಡು ರಚಿಸಿ", "मसौदा बनाएं")}
@@ -1411,7 +1412,9 @@ export function Workspace() {
                           aria-hidden="true"
                         />
                         <h2 className="font-editorial mt-2.5 text-2xl">
-                          {t("All key details are covered", "ಎಲ್ಲ ಪ್ರಮುಖ ವಿವರಗಳು ಲಭ್ಯವಿವೆ", "सभी ज़रूरी विवरण मिल गए हैं")}
+                          {incomplete
+                            ? t("Review complete with the available details", "ಲಭ್ಯವಿರುವ ವಿವರಗಳ ಪರಿಶೀಲನೆ ಮುಗಿದಿದೆ", "उपलब्ध विवरणों की समीक्षा पूरी हुई")
+                            : t("All key details are covered", "ಎಲ್ಲ ಪ್ರಮುಖ ವಿವರಗಳು ಲಭ್ಯವಿವೆ", "सभी ज़रूरी विवरण मिल गए हैं")}
                         </h2>
                         <p className="mt-1 max-w-md text-xs text-[var(--text-muted)]">
                           {t("You can still add a voice or text update below.", "ಕೆಳಗೆ ಇನ್ನಷ್ಟು ವಿವರಗಳನ್ನು ಬರೆಯಬಹುದು ಅಥವಾ ದಾಖಲಿಸಬಹುದು.", "आप नीचे और जानकारी लिख या रिकॉर्ड कर सकते हैं।")}
@@ -1482,6 +1485,7 @@ export function Workspace() {
                         })
                       }
                       onSubmitConsolidated={() => void handleConsolidatedSubmit(gapsList, "refine")}
+                      onSkip={brief && gapsList.length ? handleSkipInterrupt : undefined}
                       onToggleExtraRecord={() => void handleToggleExtraRecord()}
                       isRecordingExtra={voice.isRecording && recordingTarget?.kind === "extra"}
                       isTranscribingExtra={
@@ -1502,6 +1506,11 @@ export function Workspace() {
                     hidden={activeTab !== "followups"}
                     className="draft-panel"
                   >
+                    {incomplete && (
+                      <p className="px-4 pt-4 text-sm text-[var(--text-muted)] sm:px-6">
+                        {t("Review complete. Check coverage in Overview or add details at any time.", "ಪರಿಶೀಲನೆ ಮುಗಿದಿದೆ. ಸಾರಾಂಶದಲ್ಲಿ ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸಿ ಅಥವಾ ಯಾವಾಗ ಬೇಕಾದರೂ ವಿವರ ಸೇರಿಸಿ.", "समीक्षा पूरी हुई। सारांश देखें या कभी भी विवरण जोड़ें।")}
+                      </p>
+                    )}
                     {brief && (
                       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 sm:px-6">
                         <span className="mr-1 font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
