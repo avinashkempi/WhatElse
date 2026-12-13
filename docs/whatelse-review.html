@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WhatElse · Review walkthrough</title>
+<style>
+:root{--paper:#faf9f6;--ink:#1a1a19;--sheet:white;--line:#deddd6;--quiet:#62625d;--green:#15803d;--amber:#994700;--wash:#f2f0eb}
+@media(prefers-color-scheme:dark){:root{--paper:#111110;--ink:#ededec;--sheet:#222220;--line:#41413c;--quiet:#aaa9a2;--green:#4ade80;--amber:#fbbf24;--wash:#1a1a18;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 system-ui}header,section,footer,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}header{padding:16px 5%;border-bottom:1px solid var(--line)}b,h1,h2{font:normal 28px Georgia,serif;letter-spacing:-.035em}b:before{content:'▏▎▍';font:16px system-ui;letter-spacing:-3px;margin-right:12px}main{max-width:980px;margin:6vh auto;padding:0 5%}h1{font-size:clamp(32px,5vw,48px);margin:8px 0 24px}small,label{font:12px/1.5 ui-monospace,monospace;letter-spacing:.04em;color:var(--quiet)}button,textarea{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:3px;padding:10px 16px}button{font-size:14px;font-weight:600;min-height:44px;cursor:pointer}button:hover{border-color:currentColor}button:active{transform:translateY(1px)}.primary{color:var(--paper);background:var(--ink);border-color:var(--ink)}article{background:var(--sheet);border:1px solid var(--line);padding:clamp(18px,4vw,40px);border-radius:3px}section{padding-bottom:18px;border-bottom:1px solid var(--line)}footer{border-top:1px solid var(--line);padding-top:20px;margin-top:24px}p{white-space:pre-wrap;max-width:64ch}textarea{display:block;width:100%;min-height:220px;margin:16px 0}textarea.short{min-height:90px}.ok{color:var(--green)}strong{font-size:14px;color:var(--amber)}aside{padding:16px;background:var(--wash);margin:16px 0;font-size:14px;white-space:pre-wrap}.mic{border-radius:50%;width:80px;height:80px;background:var(--ink);color:var(--paper);display:grid;place-items:center;margin:0 auto 24px}.center{text-align:center;background-image:radial-gradient(var(--line) .8px,transparent .8px);background-size:20px 20px}.center p{margin:16px auto}.center button{margin:8px}h1:focus{outline:none}@media(prefers-reduced-motion:no-preference){.ok{animation:stamp .24s ease-out}@keyframes stamp{from{transform:translateY(-3px);opacity:.3}}button{transition:transform .15s}}
+</style>
+<header><b>WhatElse</b><small>Interactive sample · No data sent</small><button onclick="location.reload()">Restart</button></header><main></main>
+<script>
+const main=document.querySelector('main')
+let version=1,feedback='',stamp='',body='Redesign the Shopify storefront, build a custom skincare quiz and integrate Razorpay checkout.\n\nTarget launch  ·  Before Diwali\nEstimated budget  ·  ₹90,000\nRevision rounds  ·  2'
+const btn=(name,fn,primary=false)=>'<button class="'+(primary?'primary':'')+'" onclick="'+fn+'">'+name+'</button>'
+const next=(name,id)=>btn(name,'show('+id+')',true)
+function show(i){
+const title=['Speak freely.','One detail to settle','Shopify redesign','Preview client link','Review the scope','Request changes','Decision recorded','Shopify redesign','Shopify redesign','Shopify redesign'][i]
+const label=['01 / Capture','02 / Check the brief','03 / Studio · Owner','03 / Share · Owner','04 / Client view','04 / Client view','04 / Client view','05 / Studio · Owner','03 / Studio · Owner','06 / Studio · Owner'][i]
+const status=['','','Draft','Draft','In review','In review',stamp?'✓ Approved':'Changes requested',stamp?'✓ Approved':'Changes requested','Draft','✓ Finalized'][i]
+const doc='<section><small>Scope summary &nbsp; / &nbsp; v'+version+'</small><strong class="'+(stamp?'ok':'')+'">'+status+'</strong></section><h2>Shopify storefront</h2><p id="body"></p>'
+let content=doc,actions=''
+if(i===0)content='<div class="mic"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M4 15v6m7-12v18m7-24v30m7-23v16m7-11v6"/></svg></div><small>Recorded sample · Freelancer</small><p>“A skincare founder wants a Shopify redesign, custom quiz and Razorpay checkout before Diwali. Around ₹90,000. We haven’t set revision limits.”</p>'+next('Analyze sample',1)
+if(i===1){content='<small>Scope · Revisions</small><h2>How many revision rounds should we propose?</h2><p>A clear limit helps both sides plan feedback.</p>';actions=next('Propose 2 rounds',2)}
+if(i===2)actions=btn('Edit','show(8)')+next('Request approval',3)
+if(i===3){content+='<aside>Anyone with this sample link could review this version only. Your recording, private notes and other drafts stay private.</aside>';actions=btn('Back','show(2)')+next('Simulate link open as client ↗',4)}
+if(i===4){content+='<small>Approve only the scope shown above. Other terms remain open.</small>';actions=next('Request changes',5).replace('primary','')+btn('Approve scope','approve()',true)}
+if(i===5){content='<label for="message">What should change?</label><textarea class="short" id="message" required>Please include three revision rounds.</textarea>';actions=btn('Back','show(4)')+btn('Submit feedback','requestChange()',true)}
+if(i===6)actions=next('Return to owner view',7)
+if(i===7)actions=stamp?next('Finalize v'+version,9):next('Revise scope',8)
+if(i===8){content='<label for="editor">Edit scope · Save as v'+(version+1)+'</label><textarea id="editor" required></textarea>';actions=btn('Cancel','show('+(feedback?7:2)+')')+btn('Save new draft','saveDraft()',true)}
+if(i===9){content+='<aside>This copy is locked. Email and WhatsApp drafts remain separate.</aside>';actions=btn('Download final text','downloadText()',true)}
+main.innerHTML='<small>'+label+'</small><h1 tabindex="-1">'+title+'</h1><article class="'+(!i?'center':'')+'">'+content+((stamp||feedback)?'<aside id="note"></aside>':'')+(actions?'<footer>'+actions+'</footer>':'')+'</article>'
+if(document.querySelector('#body'))document.querySelector('#body').textContent=body
+if(i===8)document.querySelector('#editor').value=body
+if(stamp||feedback)document.querySelector('#note').textContent=stamp?'Approved via sample link · v'+version+' · '+stamp:'Client feedback · '+feedback
+document.querySelector('h1').focus()
+}
+function requestChange(){const field=document.querySelector('#message');if(!field.value.trim())return field.focus();feedback=field.value.trim();show(6)}
+function saveDraft(){const field=document.querySelector('#editor');if(!field.value.trim())return field.focus();body=field.value.trim();feedback='';version++;show(2)}
+function approve(){stamp=new Date().toLocaleString();show(6)}
+function downloadText(){const link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['Shopify storefront · Final v'+version+'\nApproved via sample link · '+stamp+'\n\n'+body],{type:'text/plain'}));link.download='Shopify-scope-v'+version+'.txt';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)}
+show(0)
+</script></html>

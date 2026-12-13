@@ -16,6 +16,8 @@ class SessionRecord(BaseModel):
 
     id: str
     thread_id: str
+    owner_hash: str | None = Field(default=None, exclude=True)
+    review_states: dict[str, str] = Field(default_factory=dict)
     use_case_id: str = "generic"
     confidence: float = 0.0
     transcript: str = ""
@@ -43,6 +45,7 @@ class SessionRepository:
         *,
         transcript: str = "",
         use_case_id: str = "generic",
+        owner_hash: str | None = None,
         session_id: str | None = None,
         thread_id: str | None = None,
     ) -> SessionRecord:
@@ -53,6 +56,7 @@ class SessionRepository:
         if self.pool is None:
             return SessionRecord(
                 id=sid,
+                owner_hash=owner_hash,
                 thread_id=tid,
                 use_case_id=use_case_id,
                 transcript=transcript,
@@ -61,13 +65,13 @@ class SessionRepository:
         async with self.pool.connection() as conn, conn.cursor() as cur:
             await cur.execute(
                 """
-                INSERT INTO sessions (id, thread_id, use_case_id, transcript, status)
-                VALUES (%s, %s, %s, %s, 'active')
-                RETURNING id, thread_id, use_case_id, confidence, transcript,
+                INSERT INTO sessions (id, thread_id, use_case_id, transcript, status, owner_hash)
+                VALUES (%s, %s, %s, %s, 'active', %s)
+                RETURNING id, thread_id, owner_hash, use_case_id, confidence, transcript,
                           structured_output, missing_gaps, completeness_score,
                           status, created_at, updated_at
                 """,
-                (sid, tid, use_case_id, transcript),
+                (sid, tid, use_case_id, transcript, owner_hash),
             )
             row = await cur.fetchone()
         return SessionRecord.model_validate(row)
@@ -80,7 +84,7 @@ class SessionRepository:
         async with self.pool.connection() as conn, conn.cursor() as cur:
             await cur.execute(
                 """
-                SELECT id, thread_id, use_case_id, confidence, transcript,
+                SELECT id, thread_id, owner_hash, use_case_id, confidence, transcript,
                        structured_output, missing_gaps, completeness_score,
                        status, created_at, updated_at
                 FROM sessions
@@ -91,7 +95,7 @@ class SessionRepository:
             row = await cur.fetchone()
         return SessionRecord.model_validate(row) if row else None
 
-    async def list_sessions(self, limit: int = 20) -> list[SessionRecord]:
+    async def list_sessions(self, owner_hash: str, limit: int = 20) -> list[SessionRecord]:
         """Return recent sessions ordered newest-first."""
         if self.pool is None:
             return []
@@ -99,14 +103,23 @@ class SessionRepository:
         async with self.pool.connection() as conn, conn.cursor() as cur:
             await cur.execute(
                 """
-                SELECT id, thread_id, use_case_id, confidence, transcript,
+                SELECT id, thread_id, owner_hash, use_case_id, confidence, transcript,
                        structured_output, missing_gaps, completeness_score,
-                       status, created_at, updated_at
-                FROM sessions
+                       status, created_at, updated_at,
+                       COALESCE((
+                           SELECT jsonb_object_agg(format, current_state) FROM (
+                               SELECT DISTINCT ON (format) format,
+                                 CASE WHEN state='pending' AND expires_at <= now()
+                                      THEN 'expired' ELSE state END AS current_state
+                               FROM output_reviews WHERE session_id=sessions.id
+                               ORDER BY format, version DESC
+                           ) latest
+                       ), '{}'::jsonb) AS review_states
+                FROM sessions WHERE owner_hash = %s
                 ORDER BY updated_at DESC
                 LIMIT %s
                 """,
-                (limit,),
+                (owner_hash, limit),
             )
             rows = await cur.fetchall()
         return [SessionRecord.model_validate(r) for r in rows]
@@ -157,7 +170,7 @@ class SessionRepository:
             UPDATE sessions
             SET {', '.join(updates)}
             WHERE id = %s
-            RETURNING id, thread_id, use_case_id, confidence, transcript,
+            RETURNING id, thread_id, owner_hash, use_case_id, confidence, transcript,
                       structured_output, missing_gaps, completeness_score,
                       status, created_at, updated_at
         """
@@ -223,7 +236,9 @@ class SessionRepository:
                        1 - (embedding <=> %s::vector) AS similarity
                 FROM knowledge_chunks
                 WHERE use_case_id = %s
-                  AND (%s::text IS NULL OR session_id <> %s::text)
+                  AND session_id <> %s
+                  AND session_id IN (SELECT id FROM sessions WHERE owner_hash =
+                      (SELECT owner_hash FROM sessions WHERE id = %s))
                 ORDER BY embedding <=> %s::vector
                 LIMIT %s
                 """,

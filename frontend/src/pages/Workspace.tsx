@@ -31,6 +31,9 @@ import {
   createSession,
   deleteSession,
   listSessions,
+  formatLabels,
+  stateLabels,
+  ReviewFormat,
   listUseCases,
   streamAgentEndpoint,
   synthesizeSpeech,
@@ -431,17 +434,18 @@ export function Workspace() {
     clearStagedInputs();
     setTranscriptExpanded(false);
     setEditingTranscript(false);
-    setActiveTab("overview");
+    setActiveTab(Object.keys(sess.review_states ?? {}).length ? "followups" : "overview");
     setHistoryOpen(false);
   };
 
   const handleDeleteSession = async (id: string) => {
     try {
+      if (!window.confirm("Delete this brief, all its versions and review links?")) return;
       await deleteSession(id);
       setRecentSessions((prev) => prev.filter((s) => s.id !== id));
       if (activeSession?.id === id) setActiveSession(null);
     } catch {
-      /* ignore */
+      setErrorBanner("Unable to delete this brief. Try again.");
     }
   };
 
@@ -521,7 +525,10 @@ export function Workspace() {
             )}
             <button
               type="button"
-              onClick={() => setHistoryOpen((v) => !v)}
+              onClick={() => {
+                if (!historyOpen) void listSessions().then(setRecentSessions).catch(() => setErrorBanner("Unable to refresh history."));
+                setHistoryOpen((v) => !v);
+              }}
               aria-expanded={historyOpen}
               className="tactile-press inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)]"
             >
@@ -576,7 +583,7 @@ export function Workspace() {
                 {recentSessions.map((sess) => {
                   const ucTitle =
                     useCases.find((u) => u.id === sess.use_case_id)?.title || sess.use_case_id;
-                  const ready = sess.completeness_score >= 70;
+                  const decisions = Object.entries(sess.review_states ?? {});
                   return (
                     <li key={sess.id} className="flex items-center justify-between gap-3 py-2.5">
                       <button
@@ -584,13 +591,11 @@ export function Workspace() {
                         onClick={() => handleLoadSession(sess)}
                         className="min-w-0 flex-1 text-left"
                       >
-                        <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${
-                              ready ? "bg-[var(--status-success)]" : "bg-[var(--status-warning)]"
-                            }`}
-                          />
+                        <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                           <span>{ucTitle}</span>
+                          {decisions.map(([format, state]) => (
+                            <span key={format}>{formatLabels[format as ReviewFormat]} · {stateLabels[state]}</span>
+                          ))}
                         </div>
                         <p className="mt-0.5 truncate text-sm text-[var(--text-primary)]">
                           {sess.transcript}
@@ -1060,7 +1065,7 @@ export function Workspace() {
                           label: "Missing Details",
                           hasDot: gapsList.length > 0,
                         },
-                        { id: "followups", label: "Follow-Up Drafts" },
+                        { id: "followups", label: "Drafts & approvals" },
                       ] as const
                     ).map((tab, tIdx, allTabs) => {
                       const selected = activeTab === tab.id;
@@ -1343,7 +1348,8 @@ export function Workspace() {
                     className="p-5"
                   >
                     <FollowUpDraftCards
-                      output={output}
+                      key={activeSession.id}
+                      session={activeSession}
                       isSpeakingTTS={isSpeakingTTS}
                       onSpeak={(text) => void handleSpeakOutput(text)}
                     />

@@ -1,193 +1,177 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, Mail, MessageCircle, Volume2 } from "lucide-react";
+import { formatLabels, ReviewAction, ReviewFormat, reviews, Revision, SessionRecord } from "../api/client";
 import { CopyButton } from "./CopyButton";
+import { button, content, editor, primary, ReviewReceipt } from "./ReviewReceipt";
 
-interface FollowUpDraftCardsProps {
-  output: Record<string, unknown>;
+interface Props {
+  session: SessionRecord;
   isSpeakingTTS: boolean;
   onSpeak: (text: string) => void;
 }
 
-export function FollowUpDraftCards({
-  output,
-  isSpeakingTTS,
-  onSpeak,
-}: FollowUpDraftCardsProps) {
-  const whatsapp =
-    typeof output.whatsapp_follow_up === "string" ? output.whatsapp_follow_up.trim() : "";
-  const emailBody =
-    typeof output.email_follow_up === "string" ? output.email_follow_up.trim() : "";
-  const emailSubject =
-    typeof output.email_subject === "string" ? output.email_subject.trim() : "";
-  const actionNote =
-    typeof output.draft_action_message === "string" ? output.draft_action_message.trim() : "";
+function generatedDrafts(session: SessionRecord): Partial<Record<ReviewFormat, string>> {
+  const get = (key: string) => {
+    const value = session.structured_output[key];
+    return typeof value === "string" ? value.trim() : "";
+  };
+  const subject = get("email_subject");
+  const email = get("email_follow_up");
+  return {
+    scope: session.use_case_id === "freelancer" ? get("summary") : "",
+    visit: session.use_case_id === "real_estate" ? get("summary") : "",
+    whatsapp: get("whatsapp_follow_up"),
+    email: email && subject ? `Subject: ${subject}\n\n${email}` : email,
+    note: get("draft_action_message"),
+  };
+}
 
-  const hasAny = Boolean(whatsapp || emailBody || actionNote);
+function ExportFinal({ item }: { item: Revision }) {
+  if (item.state !== "finalized") return null;
+  return <a className={button} download={`${item.format}-v${item.version}.txt`}
+    href={`data:text/plain;charset=utf-8,${encodeURIComponent(item.body)}`}>Export final text</a>;
+}
 
-  if (!hasAny) {
-    return (
-      <div className="flex flex-col items-center justify-center rounded-sm border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-10 text-center">
-        <svg
-          width="48"
-          height="48"
-          viewBox="0 0 48 48"
-          fill="none"
-          aria-hidden="true"
-          className="text-[var(--text-muted)]"
-        >
-          <rect
-            x="6"
-            y="10"
-            width="36"
-            height="28"
-            rx="2"
-            stroke="currentColor"
-            strokeWidth="1.5"
-          />
-          <path d="M8 14L24 26L40 14" stroke="currentColor" strokeWidth="1.5" />
-        </svg>
-        <p className="mt-3 text-sm font-medium text-[var(--text-primary)]">
-          No follow-up drafts generated yet
-        </p>
-        <p className="mt-1 max-w-sm text-xs text-[var(--text-muted)]">
-          Add missing details or update your note to generate ready-to-send messages.
-        </p>
-      </div>
-    );
+function DraftCard({ format, generated, history, busy, update, onSpeak, isSpeakingTTS }: {
+  format: ReviewFormat;
+  generated: string;
+  history: Revision[];
+  busy: boolean;
+  update: (action: ReviewAction) => Promise<boolean>;
+} & Pick<Props, "isSpeakingTTS" | "onSpeak">) {
+  const current = history.at(-1);
+  const body = current?.body ?? generated;
+  const state = current?.state ?? "draft";
+  const version = current?.version ?? 0;
+  const [edit, setEdit] = useState<{ base: string; text: string }>();
+  const base = JSON.stringify([state, version, body]);
+  const draft = edit?.text;
+  const stale = edit && edit.base !== base;
+  const setDraft = (value?: string) => setEdit(value === undefined ? undefined : { base, text: value });
+  const [preview, setPreview] = useState(false);
+  const Icon = format === "email" ? Mail : format === "whatsapp" ? MessageCircle : FileText;
+  const label = formatLabels[format];
+  const url = current?.token ? location.origin + location.pathname + "#review/" + current.token : "";
+  const editing = draft !== undefined;
+  const text = (draft ?? body).trim();
+  const unlocked = ["draft", "changes", "revoked", "expired"].includes(state);
+
+  async function act(action: ReviewAction["action"]) {
+    if (await update({ format, state, version, action,
+      body: action === "request" || action === "save" ? text : undefined })) {
+      setDraft(undefined);
+      setPreview(false);
+    }
   }
 
-  return (
-    <div className="grid gap-4">
-      {whatsapp && (
-        <article className="panel bg-[var(--bg-elevated)] p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
-            <div className="flex items-center gap-2.5">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]">
-                <MessageCircle className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div>
-                <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                  WhatsApp Message
-                </h3>
-                <p className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
-                  Quick chat recap
-                </p>
-              </div>
-            </div>
+  return <article className="panel grid min-w-0 gap-4 p-4 sm:p-5">
+    <header className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="flex items-center gap-2 text-sm font-semibold"><Icon size={18} />{label}</h3>
+      <div className="flex items-center gap-2">
+        <button className={button} disabled={isSpeakingTTS || !text} onClick={() => onSpeak(text)}>
+          <Volume2 className="inline" size={14} /> Listen
+        </button>
+        <CopyButton text={text} label="Copy" ariaLabel={`Copy ${label}`} />
+      </div>
+    </header>
+    {current && <ReviewReceipt item={current} />}
+    {editing && !preview ? <label className="text-sm">Edit {label} · New draft
+      <textarea rows={9} className={editor} value={draft} maxLength={30000}
+        disabled={busy} onChange={e => setEdit({ base: edit!.base, text: e.target.value })} />
+    </label> : <p className={content}>{text}</p>}
+    {preview && <p className="text-sm">Anyone with this link can review the text above for seven days and submit one decision. Your notes and other drafts stay private.</p>}
+    {url && <div className="grid min-w-0 gap-2 text-sm">
+      <label>Review link · Expires {new Date(current!.expires_at!).toLocaleString()}
+        <input readOnly className={editor} value={url} onFocus={e => e.target.select()} />
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <CopyButton text={url} label="Copy review link" ariaLabel={`Copy ${label} review link`} />
+        <a className={button} href={url} target="_blank" rel="noreferrer">Open client view</a>
+      </div>
+    </div>}
+    <fieldset disabled={busy} className="flex flex-wrap items-center gap-2">
+      {stale ? <>
+        <p role="alert">This version changed. Copy your edits before returning to the latest version.</p>
+        <button className={button} onClick={() => { setDraft(); setPreview(false); }}>Show latest</button>
+      </> : preview ? <>
+        <button className={primary} onClick={() => void act("request")}>Create review link</button>
+        <button className={button} onClick={() => setPreview(false)}>Back</button>
+      </> : state === "pending" ?
+        <button className={button} onClick={() => void act("revoke")}>Revoke link</button> :
+        <>
+          {editing || unlocked ? <button className={primary} disabled={!text || text.length > 30000}
+            onClick={() => { if (!editing) setDraft(body); setPreview(true); }}>Request approval</button> :
+            state === "approved" && <button className={primary} onClick={() => void act("finalize")}>Finalize v{version}</button>}
+          {editing ? <>
+            <button className={button} disabled={!text} onClick={() => void act("save")}>Save draft</button>
+            <button className={button} onClick={() => setDraft(undefined)}>Cancel</button>
+          </> : <>
+            <button className={button} onClick={() => setDraft(body)}>{version ? "Create revision" : "Edit"}</button>
+            {current && <ExportFinal item={current} />}
+          </>}
+        </>}
+    </fieldset>
+    {generated && current && generated !== body && !editing && !preview &&
+      <details className="text-sm"><summary>Latest generated text differs from this version</summary>
+        <p className={content}>{generated}</p>
+        {state !== "pending" && <button className={button} onClick={() => setDraft(generated)}>Use for new draft</button>}
+      </details>}
+    {history.length > 1 && <details className="text-sm">
+      <summary>Previous versions ({history.length - 1})</summary>
+      {history.slice(0, -1).reverse().map(item => <section key={item.version} className="mt-4 grid gap-2">
+        <ReviewReceipt item={item} /><p className={content}>{item.body}</p><ExportFinal item={item} />
+      </section>)}
+    </details>}
+  </article>;
+}
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onSpeak(whatsapp)}
-                disabled={isSpeakingTTS}
-                className="tactile-press inline-flex items-center gap-1 rounded-sm border border-[var(--border-subtle)] px-2.5 py-1 font-mono text-xs text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40"
-              >
-                <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Listen</span>
-              </button>
-              <CopyButton
-                text={whatsapp}
-                label="Copy"
-                ariaLabel="Copy WhatsApp follow-up message"
-              />
-            </div>
-          </div>
-
-          <p className="mt-3.5 whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-primary)]">
-            {whatsapp}
-          </p>
-        </article>
-      )}
-
-      {emailBody && (
-        <article className="panel bg-[var(--bg-elevated)] p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
-            <div className="flex items-center gap-2.5">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]">
-                <Mail className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div>
-                <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                  Email Follow-Up
-                </h3>
-                <p className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
-                  Structured written summary
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onSpeak(`${emailSubject ? `${emailSubject}. ` : ""}${emailBody}`)}
-                disabled={isSpeakingTTS}
-                className="tactile-press inline-flex items-center gap-1 rounded-sm border border-[var(--border-subtle)] px-2.5 py-1 font-mono text-xs text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40"
-              >
-                <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Listen</span>
-              </button>
-              <CopyButton
-                text={emailSubject ? `Subject: ${emailSubject}\n\n${emailBody}` : emailBody}
-                label="Copy"
-                ariaLabel="Copy email follow-up message"
-              />
-            </div>
-          </div>
-
-          {emailSubject && (
-            <div className="mt-3 inline-flex max-w-full items-center gap-2 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
-                Subject
-              </span>
-              <span className="truncate font-medium text-[var(--text-primary)]">{emailSubject}</span>
-            </div>
-          )}
-
-          <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-primary)]">
-            {emailBody}
-          </p>
-        </article>
-      )}
-
-      {actionNote && (
-        <article className="panel bg-[var(--bg-elevated)] p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
-            <div className="flex items-center gap-2.5">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]">
-                <FileText className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div>
-                <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                  Shareable Action Note
-                </h3>
-                <p className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
-                  Ready to paste anywhere
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onSpeak(actionNote)}
-                disabled={isSpeakingTTS}
-                className="tactile-press inline-flex items-center gap-1 rounded-sm border border-[var(--border-subtle)] px-2.5 py-1 font-mono text-xs text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40"
-              >
-                <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Listen</span>
-              </button>
-              <CopyButton
-                text={actionNote}
-                label="Copy"
-                ariaLabel="Copy shareable action summary"
-              />
-            </div>
-          </div>
-
-          <p className="mt-3.5 whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-primary)]">
-            {actionNote}
-          </p>
-        </article>
-      )}
-    </div>
-  );
+export function FollowUpDraftCards({ session, ...speech }: Props) {
+  const [rows, setRows] = useState<Revision[]>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const sequence = useRef(0);
+  const refresh = useCallback(async (action?: ReviewAction) => {
+    const id = ++sequence.current;
+    if (action) setBusy(true);
+    try {
+      const data = await reviews(session.id, action);
+      if (sequence.current === id) {
+        setRows(data);
+        setError("");
+      }
+      return true;
+    } catch (err) {
+      if (sequence.current === id) setError(err instanceof Error ? err.message : "Unable to load reviews.");
+      return false;
+    } finally {
+      if (action) setBusy(false);
+    }
+  }, [session.id]);
+  const pending = rows?.some(r => r.state === "pending");
+  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    if (busy) return;
+    const sync = () => { if (!document.hidden) void refresh(); };
+    const timer = pending ? window.setInterval(sync, 5000) : undefined;
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("focus", sync);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("focus", sync);
+    };
+  }, [pending, busy, refresh]);
+  const generated = generatedDrafts(session);
+  const formats = (Object.keys(generated) as ReviewFormat[]).filter(f =>
+    generated[f] || rows?.some(r => r.format === f));
+  return <div className="grid gap-4">
+    {error && <div role="alert">{error} <button className={button} onClick={() => void refresh()}>Refresh</button></div>}
+    {!rows && !error && <p>Loading drafts…</p>}
+    {rows && !formats.length && <p>No drafts yet. Add details to your note to generate a draft.</p>}
+    {rows && formats.map(format => {
+      const history = rows.filter(r => r.format === format);
+      return <DraftCard key={format} format={format} generated={generated[format] ?? ""}
+        history={history} busy={busy} update={refresh} {...speech} />;
+    })}
+  </div>;
 }

@@ -12,6 +12,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from backend.agents.orchestrator import build_orchestrator_graph
 from backend.agents.registry import build_default_registry
 from backend.api.health import router as health_router
+from backend.api.reviews import router as reviews_router
 from backend.api.sessions import router as sessions_router
 from backend.api.speech import router as speech_router
 from backend.config import get_settings
@@ -90,6 +91,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(health_router)
+    app.include_router(reviews_router)
     app.include_router(speech_router)
     app.include_router(sessions_router)
     return app

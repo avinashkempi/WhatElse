@@ -8,19 +8,20 @@ from typing import Any
 from uuid import uuid4
 
 import structlog
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from backend.agents.registry import UseCaseRegistry
+from backend.api.ownership import workspace_key
 from backend.config import get_settings
 from backend.core.cache import DemoFixtureCache, ResponseCache, build_cache_key
 from backend.db.repositories import SessionRecord, SessionRepository
 
 logger = structlog.get_logger(__name__)
 
-router = APIRouter(prefix="/api", tags=["sessions"])
+router = APIRouter(prefix="/api", tags=["sessions"], dependencies=[Depends(workspace_key)])
 
 
 class CreateSessionRequest(BaseModel):
@@ -177,7 +178,7 @@ async def _load_session(request: Request, session_id: str) -> SessionRecord:
         rec = await repo.get_session(session_id)
     else:
         rec = _get_memory_store(request).get(session_id)
-    if rec is None:
+    if rec is None or rec.owner_hash != request.state.owner:
         raise HTTPException(status_code=404, detail="Session not found.")
     return rec
 
@@ -195,6 +196,7 @@ async def _save_session_record(
     store = _get_memory_store(request)
     existing = store[session_id]
     data = existing.model_dump()
+    data["owner_hash"] = existing.owner_hash
     for k, v in fields.items():
         if v is not None:
             data[k] = v
@@ -462,9 +464,17 @@ async def list_sessions(request: Request, limit: int = 20) -> dict[str, Any]:
     """List recent sessions."""
     repo: SessionRepository = request.app.state.repo
     if repo.pool is not None:
-        sessions = await repo.list_sessions(limit=limit)
+        sessions = await repo.list_sessions(request.state.owner, limit=limit)
     else:
-        sessions = list(_get_memory_store(request).values())[-limit:][::-1]
+        sessions = [
+            s for s in _get_memory_store(request).values()
+            if s.owner_hash == request.state.owner
+        ][-limit:][::-1]
+        reviews = getattr(request.app.state, "reviews", {})
+        for session in sessions:
+            session.review_states = {
+                r.format: r.status() for r in reviews.get(session.id, [])
+            }
     return {"sessions": [s.model_dump(mode="json") for s in sessions]}
 
 
@@ -474,6 +484,7 @@ async def create_session(request: Request, payload: CreateSessionRequest) -> dic
     repo: SessionRepository = request.app.state.repo
     initial_uc = payload.override_use_case or "generic"
     rec = await repo.create_session(
+        owner_hash=request.state.owner,
         transcript=payload.transcript.strip(),
         use_case_id=initial_uc,
     )
@@ -509,11 +520,13 @@ async def update_session(
 @router.delete("/sessions/{session_id}")
 async def delete_session(request: Request, session_id: str) -> dict[str, bool]:
     """Delete a session."""
+    await _load_session(request, session_id)
     repo: SessionRepository = request.app.state.repo
     if repo.pool is not None:
         deleted = await repo.delete_session(session_id)
     else:
         deleted = _get_memory_store(request).pop(session_id, None) is not None
+        getattr(request.app.state, "reviews", {}).pop(session_id, None)
     if not deleted:
         raise HTTPException(status_code=404, detail="Session not found.")
     return {"deleted": True}
@@ -565,7 +578,7 @@ async def stream_session(
         cache_key = build_cache_key(
             prompt_version=settings.cache_prompt_version,
             override_use_case=override_use_case,
-            model_signature=model_sig,
+            model_signature=f"{request.state.owner}|{model_sig}",
             transcript=session.transcript,
         )
         if not bypass:

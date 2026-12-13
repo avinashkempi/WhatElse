@@ -38,6 +38,7 @@ export interface RiskFlag {
 }
 
 export interface SessionRecord {
+  review_states?: Partial<Record<ReviewFormat, ReviewState>>;
   id: string;
   thread_id: string;
   use_case_id: string;
@@ -75,16 +76,31 @@ function apiUrl(path: string): string {
   return `${API_BASE}${path}`;
 }
 
+function workspaceKey() {
+  const saved = localStorage.getItem("whatelse_workspace");
+  if (saved) return saved;
+  const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>
+    n.toString(16).padStart(2, "0")
+  ).join("");
+  localStorage.setItem("whatelse_workspace", key);
+  return key;
+}
+
 async function jsonFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(apiUrl(path), {
+    cache: "no-store",
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(path.startsWith("/api/sessions") ? { "X-Workspace-Key": workspaceKey() } : {}),
       ...(init?.headers ?? {}),
     },
   });
   if (!res.ok) {
     const body = await res.text();
+    let detail;
+    try { detail = JSON.parse(body).detail; } catch { /* plain response */ }
+    if (typeof detail === "string") throw new Error(detail);
     throw new Error(body || `Request failed (${res.status})`);
   }
   return res.json() as Promise<T>;
@@ -182,7 +198,7 @@ export async function streamAgentEndpoint(
   handlers: StreamHandlers,
   options?: StreamOptions
 ): Promise<void> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers: Record<string, string> = { "Content-Type": "application/json", "X-Workspace-Key": workspaceKey() };
   if (options?.bypassCache) {
     headers["X-Bypass-Cache"] = "true";
   }
@@ -231,4 +247,42 @@ export async function streamAgentEndpoint(
     }
   }
   if (buffer.trim()) dispatchBlock(buffer);
+}
+
+export const formatLabels = {
+  scope: "Scope summary", visit: "Visit recap", email: "Email",
+  whatsapp: "WhatsApp", note: "Action note",
+};
+export const stateLabels = {
+  draft: "Draft", pending: "In review", changes: "Changes requested",
+  approved: "Approved", finalized: "Finalized", expired: "Link expired", revoked: "Link revoked",
+};
+export type ReviewFormat = keyof typeof formatLabels;
+export type ReviewState = keyof typeof stateLabels;
+export interface Revision {
+  format: ReviewFormat;
+  version: number;
+  state: ReviewState;
+  body: string;
+  token?: string;
+  feedback?: string;
+  expires_at?: string;
+  decided_at?: string;
+  finalized_at?: string;
+}
+export interface ReviewAction {
+  format: ReviewFormat;
+  version: number;
+  state: ReviewState;
+  action: "save" | "request" | "revoke" | "finalize";
+  body?: string;
+}
+export function reviews(id: string, action?: ReviewAction) {
+  return jsonFetch<Revision[]>(`/api/sessions/${id}/reviews`,
+    action ? { method: "POST", body: JSON.stringify(action) } : {});
+}
+export function guestReview(token: string, decision?: "approved" | "changes", feedback?: string) {
+  return jsonFetch<Revision>("/api/review", {
+    method: "POST", credentials: "omit", body: JSON.stringify({ token, decision, feedback }),
+  });
 }

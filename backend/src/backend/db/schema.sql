@@ -45,3 +45,22 @@ CREATE TABLE IF NOT EXISTS response_cache (
 
 CREATE INDEX IF NOT EXISTS idx_response_cache_expires_at
     ON response_cache (expires_at);
+
+-- Existing unowned sessions remain intact until explicitly assigned.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS owner_hash TEXT;
+CREATE INDEX IF NOT EXISTS idx_sessions_owner ON sessions(owner_hash, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS output_reviews (
+    session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+    format TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN
+        ('draft','pending','approved','changes','revoked','finalized')),
+    token_hash TEXT UNIQUE,
+    expires_at TIMESTAMPTZ,
+    decided_at TIMESTAMPTZ,
+    feedback TEXT,
+    finalized_at TIMESTAMPTZ,
+    PRIMARY KEY (session_id, format, version)
+);
