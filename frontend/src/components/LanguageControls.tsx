@@ -1,3 +1,4 @@
+import { wording } from "../workspaceLanguage";
 import { useState } from "react";
 import { Language, translateText } from "../api/client";
 
@@ -14,16 +15,16 @@ export function LanguageControls({ languages, input, output, onInput, onOutput, 
       {native === name ? name : native + " · " + name}{direct ? "" : " (beta)"}
     </option>
   ));
-  const kn = input === "kn-IN";
+  const t = wording(input);
   return <div className="language-controls">
-    <label>{kn ? "ಸಂಭಾಷಣೆ" : "Conversation"}
+    <label>{t("Conversation", "ಸಂಭಾಷಣೆ", "बातचीत")}
       <select className="studio-select" disabled={disabled} value={input} onChange={e => onInput(e.target.value)}>
-        <option value="auto">{kn ? "ಸ್ವಯಂ ಪತ್ತೆ · Auto" : "Auto-detect"}</option>{options}
+        {options}
       </select>
     </label>
-    <label>{kn ? "ಸಾರಾಂಶ ಮತ್ತು ಕರಡುಗಳು" : "Summary & drafts"}
+    <label>{t("Summary & drafts", "ಸಾರಾಂಶ ಮತ್ತು ಕರಡುಗಳು", "सारांश और मसौदे")}
       <select className="studio-select" disabled={disabled} value={output} onChange={e => onOutput(e.target.value)}>
-        <option value="auto">{kn ? "ಅದೇ ಭಾಷೆ" : "Same language"}</option>{options}
+        <option value="auto">{t("Same language", "ಅದೇ ಭಾಷೆ", "वही भाषा")}</option>{options}
       </select>
     </label>
   </div>;

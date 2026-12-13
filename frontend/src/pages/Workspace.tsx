@@ -1,3 +1,4 @@
+import { wording, workspaceLanguages, fieldName } from "../workspaceLanguage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -77,9 +78,12 @@ function formatDuration(sec: number): string {
 
 export function Workspace() {
   const [languages, setLanguages] = useState<Language[]>([]);
-  const [inputLanguage, setInputLanguage] = useState("auto");
+  const [inputLanguage, setInputLanguage] = useState<string>(() =>
+    workspaceLanguages.find(code => code === localStorage.getItem("whatelse-language")) ?? "kn-IN"
+  );
   const [outputLanguage, setOutputLanguage] = useState("auto");
   const kn = inputLanguage === "kn-IN";
+  const intake = wording(inputLanguage);
   const languageName = (code?: string) => languages.find(l => l.code === code)?.native || code;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -98,13 +102,13 @@ export function Workspace() {
   const [activeSession, setActiveSession] = useState<SessionRecord | null>(null);
   const context = activeSession?.language_context;
   const conversation = context?.conversation_language;
-  const drafts = activeSession?.structured_output._translation_pending ? "en-IN" : context?.output_language || conversation;
+  const drafts = context?.output_language || conversation;
   const [compact, setCompact] = useState(true);
   const [preview, setPreview] = useState("");
   const [presenting, setPresenting] = useState(false);
   const run = useRef<AbortController | null>(null);
   const [seconds, setSeconds] = useState(0);
-  const inKannada = conversation === "kn-IN";
+  const t = wording(conversation);
   const voice = useVoiceIntake(conversation || inputLanguage);
   const [isStreaming, setIsStreaming] = useState(false);
   useEffect(() => {
@@ -163,7 +167,7 @@ export function Workspace() {
 
   useEffect(() => {
     void refreshMetadata();
-    void listLanguages().then(setLanguages).catch(() => setErrorBanner("Unable to load languages. Refresh to retry."));
+    void listLanguages().then(rows => setLanguages(workspaceLanguages.flatMap(code => rows.filter(row => row.code === code)))).catch(() => setErrorBanner("Unable to load languages. Refresh to retry."));
   }, [refreshMetadata]);
 
   const clearStagedInputs = useCallback(() => {
@@ -290,12 +294,6 @@ export function Workspace() {
     if (Array.from(speech.text).length > 20000) {
       setQuickInput(speech.text);
       setErrorBanner("Transcript exceeds 20,000 characters. Shorten it before submitting.");
-      return;
-    }
-    if (inputLanguage === "auto" && (speech.language === "auto" ||
-        (speech.confidence !== null && speech.confidence < 0.7))) {
-      setQuickInput(speech.text);
-      setErrorBanner("Uncertain language. Review the transcript and select the conversation language before submitting.");
       return;
     }
     await runTranscriptPipeline(speech.text, undefined, { speech, bypassCache: true });
@@ -570,7 +568,8 @@ export function Workspace() {
       setPresenting(false);
     }
   };
-  const turnLanguages = (output._follow_up_languages as string[] | undefined) || [];
+  const displayUpdate = (text: string) =>
+    text.replace(/^([a-z_]+): /gm, (_, field: string) => fieldName(field, conversation) + " · ");
   const followUps = (output._follow_ups as string[] | undefined) || [];
   const activeUseCaseId = routeUseCaseId || activeSession?.use_case_id || "generic";
   const missingPillars = (output.missing_pillars as string[] | undefined) || [];
@@ -792,8 +791,8 @@ export function Workspace() {
         {/* Hero Voice Intake */}
         {!activeSession ? (
           <section className="intake step-enter">
-            <h1 className="font-editorial">{kn ? <>ಮುಕ್ತವಾಗಿ ಮಾತನಾಡಿ. <em>ಏನು ಬಾಕಿ ಇದೆ ಎಂದು ತಿಳಿಯಿರಿ.</em></> : <>Speak freely. <em>Spot what’s missing.</em></>}</h1>
-            <p className="intake-intro">{kn ? "ನಿಮ್ಮ ಮಾತುಗಳಿಂದ ಸಾರಾಂಶ ರಚಿಸಿ, ಉಳಿದ ಪ್ರಶ್ನೆಗಳನ್ನು ಗುರುತಿಸಿ ಮತ್ತು ಗ್ರಾಹಕರ ಅನುಮೋದನೆ ಪಡೆಯಿರಿ." : "Turn a voice note into a clear brief, catch open questions and get client approval."}</p>
+            <h1 className="font-editorial">{inputLanguage === "hi-IN" ? <>खुलकर बोलें। <em>जानें क्या बाकी है।</em></> : kn ? <>ಮುಕ್ತವಾಗಿ ಮಾತನಾಡಿ. <em>ಏನು ಬಾಕಿ ಇದೆ ಎಂದು ತಿಳಿಯಿರಿ.</em></> : <>Speak freely. <em>Spot what’s missing.</em></>}</h1>
+            <p className="intake-intro">{inputLanguage === "hi-IN" ? "बोलकर सारांश बनाएं, बाकी सवालों के जवाब दें और ग्राहक की मंज़ूरी लें।" : kn ? "ನಿಮ್ಮ ಮಾತುಗಳಿಂದ ಸಾರಾಂಶ ರಚಿಸಿ, ಉಳಿದ ಪ್ರಶ್ನೆಗಳನ್ನು ಗುರುತಿಸಿ ಮತ್ತು ಗ್ರಾಹಕರ ಅನುಮೋದನೆ ಪಡೆಯಿರಿ." : "Turn a voice note into a clear brief, catch open questions and get client approval."}</p>
             <div className="panel recorder">
               <div className="studio-grid capture">
                 <div className="mic-stage">
@@ -840,7 +839,7 @@ export function Workspace() {
                   ) : isHeroTranscribing ? (
                     <span>Listening and transcribing...</span>
                   ) : (
-                    <span>{kn ? "ರೆಕಾರ್ಡ್ ಮಾಡಲು ಒತ್ತಿ" : "Tap to record"}</span>
+                    <span>{intake("Tap to record", "ರೆಕಾರ್ಡ್ ಮಾಡಲು ಒತ್ತಿ", "रिकॉर्ड करने के लिए दबाएं")}</span>
                   )}
                 </div>
               </div>
@@ -850,12 +849,16 @@ export function Workspace() {
                   languages={languages}
                   input={inputLanguage}
                   output={outputLanguage}
-                  onInput={setInputLanguage}
+                  onInput={code => {
+                    setInputLanguage(code);
+                    setOutputLanguage("auto");
+                    localStorage.setItem("whatelse-language", code);
+                  }}
                   onOutput={setOutputLanguage}
                   disabled={voice.isRecording || voice.isTranscribing || isStreaming}
                 />
-                {["auto", "kn-IN", "en-IN"].includes(inputLanguage) &&
-                  ["auto", "kn-IN", "en-IN"].includes(outputLanguage) && (
+                {["auto", ...workspaceLanguages].includes(inputLanguage) &&
+                  ["auto", ...workspaceLanguages].includes(outputLanguage) && (
                     <div className="intake-quick-brief">
                       <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]">
                         <input
@@ -865,7 +868,7 @@ export function Workspace() {
                           onChange={(e) => setCompact(e.target.checked)}
                           className="h-4 w-4 rounded-sm"
                         />
-                        <span>{kn ? "ತ್ವರಿತ ಸಾರಾಂಶ · ಕನ್ನಡ / English" : "Quick brief · Kannada & English"}</span>
+                        <span>{intake("Quick brief · ಕನ್ನಡ / English / हिन्दी", "ತ್ವರಿತ ಸಾರಾಂಶ · ಕನ್ನಡ / English / हिन्दी", "त्वरित सारांश · ಕನ್ನಡ / English / हिन्दी")}</span>
                       </label>
                     </div>
                   )}
@@ -876,12 +879,12 @@ export function Workspace() {
                   Or type or paste a spoken note
                 </label>
                 <input
-                  id="quick-note-input"
+                  id="quick-note-input" lang={inputLanguage}
                   type="text"
                   value={quickInput}
                   onChange={(e) => setQuickInput(e.target.value)}
                   dir="auto"
-                  placeholder={kn ? "ನಿಮ್ಮ ಟಿಪ್ಪಣಿ ಇಲ್ಲಿ ಬರೆಯಿರಿ…" : "Or type or paste a note…"}
+                  placeholder={intake("Or type or paste a note…", "ನಿಮ್ಮ ಟಿಪ್ಪಣಿ ಇಲ್ಲಿ ಬರೆಯಿರಿ…", "अपना नोट यहाँ लिखें…")}
                   disabled={isStreaming || voice.isRecording || voice.isTranscribing}
                   className="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                 />
@@ -897,19 +900,19 @@ export function Workspace() {
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={isStreaming || voice.isTranscribing || voice.isRecording}
-                    aria-label={kn ? "ಆಡಿಯೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ" : "Upload audio clip"}
+                    aria-label={intake("Upload audio clip", "ಆಡಿಯೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ", "ऑडियो अपलोड करें")}
                     className="tactile-press inline-flex min-h-10 items-center gap-1.5 rounded-sm border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface)] disabled:opacity-45"
                   >
                     <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{kn ? "ಆಡಿಯೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ" : "Upload audio"}</span>
+                    <span>{intake("Upload audio", "ಆಡಿಯೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ", "ऑडियो अपलोड करें")}</span>
                   </button>
                   <button
                     type="submit"
                     disabled={!quickInput.trim() || isStreaming || voice.isRecording || voice.isTranscribing}
-                    aria-label={kn ? "ವಿಶ್ಲೇಷಿಸಿ" : "Analyze text note"}
+                    aria-label={intake("Analyze text note", "ವಿಶ್ಲೇಷಿಸಿ", "नोट का विश्लेषण करें")}
                     className="tactile-press inline-flex min-h-10 items-center gap-1.5 rounded-sm bg-[var(--accent)] px-4 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
                   >
-                    <span>{kn ? "ವಿಶ್ಲೇಷಿಸಿ" : "Analyze"}</span>
+                    <span>{intake("Analyze", "ವಿಶ್ಲೇಷಿಸಿ", "विश्लेषण करें")}</span>
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 </div>
@@ -957,43 +960,43 @@ export function Workspace() {
             </div>
           </section>
         ) : (
-          <div className="studio-layout step-enter">
+          <div className="studio-layout step-enter" lang={conversation}>
             <div className="studio-heading">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <p className="eyebrow">{isStreaming ? "Working on your note" : interruptData ? "Quick check-in" : "Your workspace"}</p>
                 {conversation && (
                   <p className="font-mono text-[11px] text-[var(--text-muted)]">
-                    {context?.source === "manual" ? "Conversation" : "Detected"} · {languageName(conversation)}
-                    {drafts !== conversation && <> · Drafts in {languageName(drafts)}</>}
+                    {t("Conversation", "ಸಂಭಾಷಣೆ", "बातचीत")} · {languageName(conversation)}
+                    {drafts !== conversation && <> · {t("Drafts", "ಕರಡುಗಳು", "मसौदे")} · {languageName(drafts)}</>}
                   </p>
                 )}
               </div>
-              <h1 className="font-editorial">{activeUseCaseId === "freelancer" ? (inKannada ? "ಯೋಜನೆಯ ವಿವರ" : "Project brief") :
-                building ? (inKannada ? "ಮನೆ ನಿರ್ಮಾಣ" : "House construction") :
-                activeUseCaseId === "real_estate" ? (inKannada ? "ಆಸ್ತಿ ಭೇಟಿ" : "Property visit") : (inKannada ? "ಯೋಜನೆಯ ಸಾರಾಂಶ" : "Idea brief")}</h1>
+              <h1 className="font-editorial">{activeUseCaseId === "freelancer" ? (t("Project brief", "ಯೋಜನೆಯ ವಿವರ", "परियोजना विवरण")) :
+                building ? (t("House construction", "ಮನೆ ನಿರ್ಮಾಣ", "घर का निर्माण")) :
+                activeUseCaseId === "real_estate" ? (t("Property visit", "ಆಸ್ತಿ ಭೇಟಿ", "संपत्ति का दौरा")) : (t("Idea brief", "ಯೋಜನೆಯ ಸಾರಾಂಶ", "विचार का सारांश"))}</h1>
             </div>
             <div className="studio-document">
               {brief && !isStreaming && (
                 <div className="language-bar mb-3">
                   <span className="font-mono text-xs text-[var(--text-muted)]">
-                    {inKannada ? "ಸಾರಾಂಶ" : "Summary"} · v{brief.version}
+                    {t("Summary", "ಸಾರಾಂಶ", "सारांश")} · v{brief.version}
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
-                    {["kn-IN", "en-IN"].map((lang) => (
+                    {workspaceLanguages.map((lang) => (
                       <button
                         key={lang}
                         type="button"
                         aria-pressed={drafts === lang}
                         className={drafts === lang ? "review-button compact primary" : "review-button compact"}
-                        disabled={presenting || drafts === lang}
+                        disabled={presenting || (drafts === lang && !output._translation_pending)}
                         onClick={() => void changePresentation(lang)}
                       >
-                        {lang === "kn-IN" ? "ಕನ್ನಡ" : "English"}
+                        {languageName(lang)}
                       </button>
                     ))}
                     {presenting && (
                       <span role="status" className="font-mono text-xs text-[var(--text-muted)]">
-                        {inKannada ? "ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ…" : "Preparing…"}
+                        {t("Preparing…", "ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ…", "तैयार हो रहा है…")}
                       </span>
                     )}
                   </div>
@@ -1002,7 +1005,7 @@ export function Workspace() {
                       role="alert"
                       className="w-full rounded-md border border-[var(--status-warning)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--status-warning)]"
                     >
-                      ಕನ್ನಡ ಅನುವಾದ ಲಭ್ಯವಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು ಕನ್ನಡ ಆಯ್ಕೆಮಾಡಿ.
+                      {wording(drafts)("Translation unavailable. Retry by selecting the language.", "ಅನುವಾದ ಲಭ್ಯವಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ.", "अनुवाद उपलब्ध नहीं है। दोबारा कोशिश के लिए भाषा चुनें।")}
                     </p>
                   )}
                 </div>
@@ -1012,7 +1015,7 @@ export function Workspace() {
                   <summary>
                     <span className="inline-flex items-center gap-2">
                       <Languages size={15} className="text-[var(--brand)]" aria-hidden="true" />
-                      <span>{inKannada ? "ಭಾಷೆ ಬದಲಿಸಿ" : "Change language"}</span>
+                      <span>{t("Change language", "ಭಾಷೆ ಬದಲಿಸಿ", "भाषा बदलें")}</span>
                     </span>
                     <ChevronDown size={15} className="disclosure-chevron" aria-hidden="true" />
                   </summary>
@@ -1039,8 +1042,8 @@ export function Workspace() {
                   <div className="relative mb-4 h-0.5 overflow-hidden rounded-full bg-[var(--border-subtle)]">
                     <div className="api-beam h-full w-2/5 rounded-full bg-[var(--brand)]" />
                   </div>
-                  <h2 className="font-editorial text-3xl">{agentSteps.at(-1)?.title || "Preparing your brief…"}</h2>
-                  <p lang={preview ? "en-IN" : conversation} dir="auto" className="mt-3 text-sm leading-relaxed text-[var(--text-muted)]">
+                  <h2 className="font-editorial text-3xl">{agentSteps.at(-1)?.title || t("Preparing your brief…","ಸಾರಾಂಶ ಸಿದ್ಧವಾಗುತ್ತಿದೆ…","सारांश तैयार हो रहा है…")}</h2>
+                  <p lang={preview ? drafts : conversation} dir="auto" className="mt-3 text-sm leading-relaxed text-[var(--text-muted)]">
                     {preview || activeSession.transcript}
                   </p>
                   <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -1052,7 +1055,7 @@ export function Workspace() {
                       className="review-button compact"
                       onClick={() => run.current?.abort(new Error("Analysis stopped. Your saved note is available."))}
                     >
-                      {inKannada ? "ನಿಲ್ಲಿಸಿ" : "Stop analysis"}
+                      {t("Stop analysis", "ನಿಲ್ಲಿಸಿ", "विश्लेषण रोकें")}
                     </button>
                   </div>
                 </div>
@@ -1075,10 +1078,10 @@ export function Workspace() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="font-mono text-[10px] uppercase tracking-widest text-[var(--status-warning)]">
-                          Quick Check-In
+                          {t("Quick Check-In", "ವಿವರಗಳ ಪರಿಶೀಲನೆ", "विवरण की जाँच")}
                         </p>
                         <h2 className="font-editorial mt-0.5 text-2xl">
-                          {inKannada ? "ಬಾಕಿ ಇರುವ ವಿವರಗಳನ್ನು ಸೇರಿಸಿ" : "Record or attach missing details"}
+                          {t("Record or attach missing details", "ಬಾಕಿ ಇರುವ ವಿವರಗಳನ್ನು ಸೇರಿಸಿ", "बाकी विवरण जोड़ें")}
                         </h2>
                       </div>
                       <button
@@ -1088,17 +1091,17 @@ export function Workspace() {
                         className="tactile-press inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                       >
                         <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Ask aloud</span>
+                        <span>{t("Ask aloud", "ಪ್ರಶ್ನೆಗಳನ್ನು ಕೇಳಿ", "सवाल सुनें")}</span>
                       </button>
                     </div>
                     <p className="mt-1.5 text-xs text-[var(--text-muted)]">
-                      Answer what you know, then select Review &amp; Update. Choose Why? for context.
+                      {t("Answer what you know, then select Review & Update. Choose Why? for context.", "ತಿಳಿದಿರುವ ಉತ್ತರಗಳನ್ನು ಸೇರಿಸಿ, ನಂತರ ಪರಿಶೀಲಿಸಿ ಮತ್ತು ನವೀಕರಿಸಿ. ಕಾರಣ ತಿಳಿಯಲು ಏಕೆ? ಆಯ್ಕೆಮಾಡಿ.", "जो जानकारी है उसे जोड़ें और समीक्षा करके अपडेट करें। कारण के लिए क्यों? चुनें।")}
                     </p>
                   </div>
 
                   <div className="grid gap-3 sm:grid-cols-2">
                     {interruptGaps.map((g, idx) => (
-                      <MissingDetailCard
+                      <MissingDetailCard language={conversation}
                         key={`${g.field}-${idx}`}
                         gap={g}
                         attachedAnswer={stagedAnswers[g.field] || ""}
@@ -1133,7 +1136,7 @@ export function Workspace() {
                     ))}
                   </div>
 
-                  <ConsolidatedReviewBar
+                  <ConsolidatedReviewBar language={conversation}
                     stagedAnswers={stagedAnswersList}
                     extraNote={extraNote}
                     onChangeExtraNote={setExtraNote}
@@ -1171,11 +1174,11 @@ export function Workspace() {
                   >
                     {(
                       [
-                        { id: "followups", label: inKannada ? "ಕರಡುಗಳು ಮತ್ತು ಅನುಮೋದನೆ" : "Drafts & approvals" },
-                        { id: "overview", label: inKannada ? "ಸಾರಾಂಶ" : "Overview" },
+                        { id: "followups", label: t("Drafts & approvals", "ಕರಡುಗಳು ಮತ್ತು ಅನುಮೋದನೆ", "मसौदे और मंज़ूरी") },
+                        { id: "overview", label: t("Overview", "ಸಾರಾಂಶ", "सारांश") },
                         {
                           id: "gaps",
-                          label: inKannada ? "ಉಳಿದ ಪ್ರಶ್ನೆಗಳು" : "Open questions",
+                          label: t("Open questions", "ಉಳಿದ ಪ್ರಶ್ನೆಗಳು", "बाकी सवाल"),
                           hasDot: gapsList.length > 0,
                         },
                       ] as const
@@ -1230,10 +1233,10 @@ export function Workspace() {
                     <div className="overview-summary-head">
                       <h2 className="font-editorial">
                         {activeUseCaseId === "freelancer"
-                          ? "Scope Summary"
+                          ? t("Scope Summary", "ಕೆಲಸದ ಸಾರಾಂಶ", "काम का सारांश")
                           : activeUseCaseId === "real_estate"
-                            ? building ? (inKannada ? "ನಿರ್ಮಾಣದ ವಿವರಗಳು" : "Construction brief") : "Site Visit Verdict"
-                            : String(output.detected_category || "Brief Summary")}
+                            ? building ? (t("Construction brief", "ನಿರ್ಮಾಣದ ವಿವರಗಳು", "निर्माण का विवरण")) : t("Site Visit Verdict", "ಭೇಟಿಯ ಸಾರಾಂಶ", "दौरे का सारांश")
+                            : String(output.detected_category || t("Brief Summary", "ಸಾರಾಂಶ", "सारांश"))}
                       </h2>
                       <p lang={drafts} dir="auto" className="overview-summary-prose" style={building ? { whiteSpace: "pre-line" } : undefined}>
                         {String(output.summary || "")}
@@ -1255,17 +1258,17 @@ export function Workspace() {
                     {brief && (
                       <div className="flex flex-wrap gap-2">
                         <button type="button" className="review-button compact primary" onClick={() => setActiveTab("gaps")}>
-                          {inKannada ? "ವಿವರ ಸೇರಿಸಿ ಅಥವಾ ಬದಲಿಸಿ" : "Add or correct details"} · {gapsList.length}
+                          {t("Add or correct details", "ವಿವರ ಸೇರಿಸಿ ಅಥವಾ ಬದಲಿಸಿ", "विवरण जोड़ें या सुधारें")} · {gapsList.length}
                         </button>
                         <button type="button" className="review-button compact" onClick={() => setActiveTab("followups")}>
-                          {inKannada ? "ಕರಡು ರಚಿಸಿ" : "Prepare a draft"}
+                          {t("Prepare a draft", "ಕರಡು ರಚಿಸಿ", "मसौदा बनाएं")}
                         </button>
                       </div>
                     )}
                     {brief && brief.version > 1 && (
                       <details className="disclosure-card">
                         <summary>
-                          <span>{inKannada ? "ಬದಲಾವಣೆಗಳು" : "Change history"} · English</span>
+                          <span>{t("Change history", "ಬದಲಾವಣೆಗಳು", "बदलाव का इतिहास")}</span>
                           <ChevronDown size={15} className="disclosure-chevron" aria-hidden="true" />
                         </summary>
                         <div className="grid gap-3 text-sm">
@@ -1274,7 +1277,11 @@ export function Workspace() {
                               <div className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
                                 v{index + 1}
                               </div>
-                              {Object.entries(turn).map(([key, item]) => (
+                              {conversation !== "en-IN" && followUps.length === brief.version - 1 ? (
+                                <p dir="auto" className="whitespace-pre-line">
+                                  {index === 0 ? activeSession.transcript : displayUpdate(followUps[index - 1])}
+                                </p>
+                              ) : Object.entries(turn).map(([key, item]) => (
                                 <p key={key} className="text-xs leading-relaxed text-[var(--text-primary)]">
                                   <span className="font-medium capitalize">{key.replaceAll("_", " ")}</span>
                                   <span className="text-[var(--text-muted)]"> · {item.status} · </span>
@@ -1287,7 +1294,7 @@ export function Workspace() {
                       </details>
                     )}
                     <ReadinessVisual
-                      kannada={inKannada}
+                      language={conversation}
                       useCaseId={activeUseCaseId}
                       score={activeSession.completeness_score}
                       missingPillars={missingPillars}
@@ -1367,7 +1374,7 @@ export function Workspace() {
                       </section>
                     )}
 
-                    {/* Quiet CTA Banner to Missing Details Tab */}
+                    {/* Quiet CTA Banner to {t("Missing Details", "ಬಾಕಿ ಇರುವ ವಿವರಗಳು", "बाकी विवरण")} Tab */}
                     {gapsList.length > 0 && (
                       <div className="overview-cta">
                         <div>
@@ -1383,7 +1390,7 @@ export function Workspace() {
                           onClick={() => setActiveTab("gaps")}
                           className="tactile-press inline-flex min-h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
                         >
-                          <span>Fill Missing Details</span>
+                          <span>Fill {t("Missing Details", "ಬಾಕಿ ಇರುವ ವಿವರಗಳು", "बाकी विवरण")}</span>
                           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
                       </div>
@@ -1404,27 +1411,26 @@ export function Workspace() {
                           aria-hidden="true"
                         />
                         <h2 className="font-editorial mt-2.5 text-2xl">
-                          All key details are covered
+                          {t("All key details are covered", "ಎಲ್ಲ ಪ್ರಮುಖ ವಿವರಗಳು ಲಭ್ಯವಿವೆ", "सभी ज़रूरी विवरण मिल गए हैं")}
                         </h2>
                         <p className="mt-1 max-w-md text-xs text-[var(--text-muted)]">
-                          Nothing critical is missing right now. You can still attach an extra
-                          voice or text update below to refine your summary and drafts.
+                          {t("You can still add a voice or text update below.", "ಕೆಳಗೆ ಇನ್ನಷ್ಟು ವಿವರಗಳನ್ನು ಬರೆಯಬಹುದು ಅಥವಾ ದಾಖಲಿಸಬಹುದು.", "आप नीचे और जानकारी लिख या रिकॉर्ड कर सकते हैं।")}
                         </p>
                       </div>
                     ) : (
                       <>
                         <div className="flex flex-wrap items-end justify-between gap-2">
                           <div>
-                            <h2 className="font-editorial text-2xl">Missing Details</h2>
+                            <h2 className="font-editorial text-2xl">{t("Missing Details", "ಬಾಕಿ ಇರುವ ವಿವರಗಳು", "बाकी विवरण")}</h2>
                             <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                              Record or type your answers and update the brief in one go.
+                              {t("Record or type your answers and update the brief in one go.", "ಉತ್ತರಗಳನ್ನು ಬರೆಯಿರಿ ಅಥವಾ ದಾಖಲಿಸಿ, ನಂತರ ಸಾರಾಂಶವನ್ನು ನವೀಕರಿಸಿ.", "अपने उत्तर लिखें या रिकॉर्ड करें और सारांश अपडेट करें।")}
                             </p>
                           </div>
                         </div>
 
                         <div className="grid gap-3 sm:grid-cols-2">
                           {gapsList.map((g, idx) => (
-                            <MissingDetailCard
+                            <MissingDetailCard language={conversation}
                               key={`${g.field}-${idx}`}
                               gap={g}
                               attachedAnswer={stagedAnswers[g.field] || ""}
@@ -1464,7 +1470,7 @@ export function Workspace() {
                       </>
                     )}
 
-                    <ConsolidatedReviewBar
+                    <ConsolidatedReviewBar language={conversation}
                       stagedAnswers={stagedAnswersList}
                       extraNote={extraNote}
                       onChangeExtraNote={setExtraNote}
@@ -1499,7 +1505,7 @@ export function Workspace() {
                     {brief && (
                       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 sm:px-6">
                         <span className="mr-1 font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
-                          {inKannada ? "ಕರಡು ರಚಿಸಿ" : "Prepare"}
+                          {t("Prepare", "ಕರಡು ರಚಿಸಿ", "तैयार करें")}
                         </span>
                         {(["whatsapp", "email", "note"] as const).map((format) => (
                           <button
@@ -1531,13 +1537,13 @@ export function Workspace() {
                   <div className="flex items-center gap-3">
                     <ReadinessRing score={activeSession.completeness_score} size={44} />
                     <div>
-                      <h2>Brief coverage</h2>
-                      <p>{activeSession.completeness_score}% complete</p>
+                      <h2>{t("Brief coverage", "ವಿವರಗಳ ಸ್ಥಿತಿ", "विवरण की स्थिति")}</h2>
+                      <p>{activeSession.completeness_score}% {t("complete", "ಪೂರ್ಣ", "पूरा")}</p>
                     </div>
                   </div>
                   {gapsList.length > 0 && activeTab !== "gaps" && (
                     <>
-                      <p className="eyebrow">Open question</p>
+                      <p className="eyebrow">{t("Open question", "ಬಾಕಿ ಪ್ರಶ್ನೆ", "बाकी सवाल")}</p>
                       <p className="text-sm text-[var(--text-primary)]">
                         {(gapsList.find((g) => g.severity === "critical") ?? gapsList[0]).question}
                       </p>
@@ -1551,7 +1557,7 @@ export function Workspace() {
                           tab?.scrollIntoView({ block: "start" });
                         }}
                       >
-                        Review {gapsList.length} {gapsList.length === 1 ? "detail" : "details"}
+                        {t("Review details", "ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸಿ", "विवरण देखें")} · {gapsList.length}
                         <ArrowRight size={15} aria-hidden="true" />
                       </button>
                     </>
@@ -1702,12 +1708,13 @@ export function Workspace() {
                     {followUps.length > 0 && (
                       <div className="mt-2.5 space-y-1 border-t border-[var(--border-subtle)] pt-2">
                         <span className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
-                          Added updates
+                          {t("Added updates", "ಸೇರಿಸಿದ ವಿವರಗಳು", "जोड़ी गई जानकारी")}
                         </span>
                         <ul className="space-y-1 text-xs text-[var(--text-muted)]">
                           {followUps.map((f, i) => (
                             <li key={`${f}-${i}`} className="whitespace-pre-line">
-                              {turnLanguages[i] && <strong>{languageName(turnLanguages[i])} · </strong>}<bdi>{f}</bdi>
+                              {conversation && <strong>{languageName(conversation)} · </strong>}
+                              <bdi lang={conversation}>{displayUpdate(f)}</bdi>
                             </li>
                           ))}
                         </ul>

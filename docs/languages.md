@@ -1,12 +1,14 @@
 # Conversation languages
 
-The homepage lists 22 scheduled Indian languages and English. Select a conversation language for the microphone, uploads, typed notes and follow-up questions. The output selector can request a separate language for summaries and drafts. Changing language from the workspace starts another brief with the original note and preserves the old session.
+Choose Kannada, English or Hindi before starting a brief. Kannada is the initial default. The browser remembers the most recent explicit selection. Saved examples open in their original language. Each saved workspace retains its own conversation language when reopened.
+
+The conversation language applies to recordings, uploads, edits, missing details and follow-up questions. A short answer such as “UPI” or “1200” keeps the workspace language. The original answer is preserved. Select a different output language only if you want the summary and drafts translated. This leaves the conversation and microphone language unchanged.
 
 ## Quick brief
 
-For Kannada and English, leave Quick brief enabled for a short conversation. The app keeps the original note, tries an English translation for Kannada, and uses one structured model call per turn in the normal case. If translation is unavailable or changes numbers, the model can work from the original. The English preview can appear before the Kannada summary. Check amounts and deadlines against the original before sharing.
+Quick brief supports all three languages. It keeps the original note and uses English working facts. If translation changes numbers, the model can work from the original. A failed output translation can be retried with the language button. Check figures and deadlines before sharing.
 
-Use Open questions to fill gaps or correct a detail. Switch between Kannada and English on a completed quick brief to reuse the same facts. Generate drafts only when needed. Turn off Quick brief for the detailed workflow with historical memory. API clients opt in with `compact: true`.
+Use Open questions to fill gaps or correct a detail. A submission consisting only of individual answer cards updates those fields. Use the overall update box to change other details. API clients can request this mode with `compact: true`. Recognized house construction notes use it automatically.
 
 For the tested path, configure `SARVAM_API_KEYS` and `GROQ_API_KEYS` on the backend. Translation and fallback attempts can add requests. The translation limits below describe the detailed workflow.
 
@@ -32,6 +34,6 @@ The chat check expects the corrected amount of ₹60,000 and a deadline question
 
 ## Limits
 
-- Text detection uses script ranges and a small Romanized Kannada vocabulary. Shared scripts can be ambiguous. Select the language manually when needed. Script validation cannot prove comprehension or fluency.
-- On auto, a speech probability below 0.70 or conflicting chunk languages sends the transcript back for review. The threshold is provisional. Long recordings use sequential WAV segments when the browser can decode them. The upload limit is 25 MB and a brief accepts 20,000 characters. Words may cross segment boundaries. There is no live diarization.
-- The application stores the transcript and session language in Postgres and the existing graph checkpoints. Startup adds the JSONB column through the existing schema migration. Old sessions may lack metadata. Follow-up labels are inferred from text. Cross-language retrieval quality has not been benchmarked.
+- For older API clients and saved examples, automatic text detection uses script ranges and a small Romanized Kannada vocabulary. Shared scripts can be ambiguous. Select the language manually when needed. Script validation cannot prove comprehension or fluency.
+- Long recordings use sequential WAV segments when the browser can decode them. The upload limit is 25 MB and a brief accepts 20,000 characters. Words may cross segment boundaries. There is no live diarization.
+- The application stores the transcript and session language in Postgres and the existing graph checkpoints. Startup adds the JSONB column through the existing schema migration. Old sessions may lack metadata. Follow-up labels use the saved conversation language. Cross-language retrieval quality has not been benchmarked.

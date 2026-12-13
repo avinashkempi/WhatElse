@@ -1,3 +1,4 @@
+import { wording } from "../workspaceLanguage";
 import { useEffect, useState } from "react";
 import { StudioMark } from "../components/StudioMark";
 import { formatLabels, guestReview, Revision } from "../api/client";
@@ -31,10 +32,12 @@ export function Review({ token }: { token: string }) {
   }, [token]);
 
   const kn = /[\u0c80-\u0cff]/.test(item?.body ?? "");
+  const language = kn ? "kn-IN" : /[ऀ-ॿ]/.test(item?.body ?? "") ? "hi-IN" : "en-IN";
+  const t = wording(language);
   const validToken = /^[a-f0-9]{64}$/.test(token);
   return (
-    <main className="guest">
-      <header><StudioMark /><p className="eyebrow">{kn ? "ಗ್ರಾಹಕರ ಪರಿಶೀಲನೆ" : "Client review"}</p></header>
+    <main className="guest" lang={language}>
+      <header><StudioMark /><p className="eyebrow">{t("Client review", "ಗ್ರಾಹಕರ ಪರಿಶೀಲನೆ", "ग्राहक की समीक्षा")}</p></header>
       {error && (
         <div role="alert" className="mb-4 rounded-sm border border-[var(--status-danger)] bg-[var(--bg-elevated)] px-4 py-3 text-sm text-[var(--status-danger)]">
           {error}
@@ -48,19 +51,19 @@ export function Review({ token }: { token: string }) {
         <ReviewReceipt item={item} />
         <p dir="auto" className={content}>{item.body}</p>
         {item.state === "pending" && <fieldset disabled={busy} className="guest-actions">
-          <p className="text-sm">{kn ? "ಮೇಲಿನ ಪಠ್ಯವನ್ನು ಗಮನವಿಟ್ಟು ಓದಿ. ಈ ಆವೃತ್ತಿಗೆ ಒಮ್ಮೆ ಮಾತ್ರ ನಿರ್ಧಾರ ಸಲ್ಲಿಸಬಹುದು." : "Review the text above carefully. This version accepts one decision."}</p>
+          <p className="text-sm">{t("Review the text above carefully. This version accepts one decision.", "ಮೇಲಿನ ಪಠ್ಯವನ್ನು ಗಮನವಿಟ್ಟು ಓದಿ. ಈ ಆವೃತ್ತಿಗೆ ಒಮ್ಮೆ ಮಾತ್ರ ನಿರ್ಧಾರ ಸಲ್ಲಿಸಬಹುದು.", "ऊपर का पाठ ध्यान से पढ़ें। इस संस्करण पर आप केवल एक बार निर्णय दे सकते हैं।")}</p>
           {changing ? <>
-            <label>{kn ? "ಏನು ಬದಲಾಯಿಸಬೇಕು?" : "What should change?"}
+            <label>{t("What should change?", "ಏನು ಬದಲಾಯಿಸಬೇಕು?", "क्या बदलना चाहिए?")}
               <textarea dir="auto" autoFocus className={editor} rows={4} maxLength={3000} value={note}
                 onChange={e => setNote(e.target.value)} />
             </label>
             <div className="flex flex-wrap justify-end gap-3">
-              <button type="button" className={button} onClick={() => setChanging(false)}>{kn ? "ರದ್ದುಮಾಡಿ" : "Cancel"}</button>
-              <button type="button" className={primary} disabled={!note.trim()} onClick={() => void submit("changes")}>{kn ? "ಅಭಿಪ್ರಾಯ ಸಲ್ಲಿಸಿ" : "Submit feedback"}</button>
+              <button type="button" className={button} onClick={() => setChanging(false)}>{t("Cancel", "ರದ್ದುಮಾಡಿ", "रद्द करें")}</button>
+              <button type="button" className={primary} disabled={!note.trim()} onClick={() => void submit("changes")}>{t("Submit feedback", "ಅಭಿಪ್ರಾಯ ಸಲ್ಲಿಸಿ", "प्रतिक्रिया भेजें")}</button>
             </div>
           </> : <div className="flex flex-wrap justify-end gap-3">
-            <button type="button" className={button} onClick={() => setChanging(true)}>{kn ? "ಬದಲಾವಣೆಗಳನ್ನು ಕೇಳಿ" : "Request changes"}</button>
-            <button type="button" className={primary} onClick={() => void submit("approved")}>{kn ? "ಅನುಮೋದಿಸಿ v" : "Approve v"}{item.version}</button>
+            <button type="button" className={button} onClick={() => setChanging(true)}>{t("Request changes", "ಬದಲಾವಣೆಗಳನ್ನು ಕೇಳಿ", "बदलाव का अनुरोध करें")}</button>
+            <button type="button" className={primary} onClick={() => void submit("approved")}>{t("Approve v", "ಅನುಮೋದಿಸಿ v", "मंज़ूरी दें v")}{item.version}</button>
           </div>}
         </fieldset>}
       </article>}

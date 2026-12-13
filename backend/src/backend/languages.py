@@ -6,6 +6,7 @@ from collections import Counter
 from pydantic import BaseModel, Field, field_validator
 
 # Keep provider-specific codes out of persisted sessions.
+WORKSPACE_LANGUAGES = ("kn-IN", "en-IN", "hi-IN")
 LANGUAGES = {
     "kn-IN": ("Kannada", "ಕನ್ನಡ"),
     "en-IN": ("English", "English"),

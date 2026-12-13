@@ -16,14 +16,14 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
-from backend.agents.brief import document, localize
+from backend.agents.brief import document, localized_summary, question_for
 from backend.agents.registry import UseCaseRegistry
 from backend.agents.use_cases.real_estate import construction
 from backend.api.ownership import workspace_key
 from backend.config import get_settings
 from backend.core.cache import DemoFixtureCache, ResponseCache, build_cache_key
 from backend.db.repositories import SessionRecord, SessionRepository
-from backend.languages import Preferences, detect
+from backend.languages import WORKSPACE_LANGUAGES, Preferences
 
 logger = structlog.get_logger(__name__)
 
@@ -410,8 +410,10 @@ async def _stream_graph_execution(
                     collected_trace.append(public_evt)
                     yield _sse_event("agent_step", public_evt)
 
-                if compact and "brief_update" in node_out:
-                    yield _sse_event("preview", {"summary":node_out["brief_update"]["summary"]})
+                if compact and "structured_output" in node_out:
+                    rendered = node_out["structured_output"]
+                    if not rendered.get("_translation_pending"):
+                        yield _sse_event("preview", {"summary": rendered["summary"]})
                 if "completeness_score" in node_out:
                     latest_score = int(node_out["completeness_score"])
                 if "missing_gaps" in node_out:
@@ -424,9 +426,8 @@ async def _stream_graph_execution(
         latest_output["_agent_trace"] = collected_trace
         latest_output["_follow_ups"] = existing_follow_ups
         latest_output["_follow_up_languages"] = [
-            detect(" ".join(line.partition(": ")[-1] for line in turn.splitlines()))
-            for turn in existing_follow_ups if isinstance(turn, str)
-        ]
+            session.language_context.get("conversation_language", "en-IN")
+        ] * len(existing_follow_ups)
         latest_output.pop("_cache_hit", None)
 
         if interrupted_payload is not None:
@@ -542,7 +543,7 @@ async def create_session(request: Request, payload: CreateSessionRequest) -> dic
     if not payload.transcript.strip():
         raise HTTPException(422, "Transcript is empty")
     context = payload.resolve(payload.transcript)
-    context["compact"] = (payload.compact or construction.matches(payload.transcript)) and {context["conversation_language"], context["output_language"]} <= {"kn-IN","en-IN"}
+    context["compact"] = (payload.compact or construction.matches(payload.transcript)) and {context["conversation_language"], context["output_language"]} <= set(WORKSPACE_LANGUAGES)
     rec = await repo.create_session(
         owner_hash=request.state.owner,
         transcript=payload.transcript.strip(),
@@ -576,11 +577,9 @@ async def update_session(
     if payload.transcript is not None:
         if not payload.transcript.strip() or len(payload.transcript) > 20000:
             raise HTTPException(422, "Invalid transcript length")
-        context = Preferences(
-            requested_language=context.get("requested_language", "auto"),
-            output_language="auto" if context.get("match_output", True) else context["output_language"],
-        ).resolve(payload.transcript)
-        context["compact"] = (bool(session.language_context.get("compact")) or construction.matches(payload.transcript)) and {context["conversation_language"], context["output_language"]} <= {"kn-IN","en-IN"}
+        # An edited note is still part of the original workspace.
+        context = dict(session.language_context)
+        context["compact"] = (bool(session.language_context.get("compact")) or construction.matches(payload.transcript)) and {context["conversation_language"], context["output_language"]} <= set(WORKSPACE_LANGUAGES)
         if payload.transcript != session.transcript:
             edits = {"thread_id": f"thread-{session.id}-{uuid4().hex[:8]}", "status":"active",
                      "completeness_score":0, "missing_gaps":[],
@@ -660,7 +659,7 @@ async def stream_session(
         cache_key = build_cache_key(
             prompt_version=settings.cache_prompt_version,
             override_use_case=override_use_case,
-            model_signature=f"{request.state.owner}|{model_sig}|{conversation}|{output}|indic-v3|{session.language_context.get('compact', False)}",
+            model_signature=f"{request.state.owner}|{model_sig}|{conversation}|{output}|indic-v4|{session.language_context.get('compact', False)}",
             transcript=session.transcript,
         )
         if not bypass:
@@ -753,6 +752,9 @@ async def refine_session(
         "transcript": session.transcript,
         "language_context": session.language_context,
         "follow_up_answers": updated_follow_ups,
+        "answered_fields": [] if payload.follow_up.strip() else [
+            item.field.strip() for item in payload.answers if item.answer.strip()
+        ],
         "active_use_case": session.use_case_id,
         "is_refine": True,
         "prior_output": session.structured_output or {},
@@ -812,7 +814,7 @@ async def switch_use_case(
 
 
 class PresentationRequest(BaseModel):
-    language: Literal["kn-IN", "en-IN"]
+    language: Literal["kn-IN", "en-IN", "hi-IN"]
     format: Literal["email", "whatsapp", "note"] | None = None
     version: int = Field(ge=1)
 
@@ -829,9 +831,9 @@ async def present_session(request: Request, session_id: str, payload: Presentati
     language = payload.language
     if language not in summaries:
         try:
-            summaries[language] = await localize(request.app.state.router, summaries["en-IN"])
+            summaries[language] = await localized_summary(request.app.state.router, output, language)
         except (RuntimeError, TimeoutError, ValueError) as exc:
-            raise HTTPException(502, "Kannada translation unavailable. The English summary is saved.") from exc
+            raise HTTPException(502, "Translation unavailable. The English summary is saved.") from exc
     output["summary"] = summaries[language]
     output.pop("_translation_pending", None)
     for key in ("email_subject", "email_follow_up", "whatsapp_follow_up", "draft_action_message"):
@@ -839,7 +841,7 @@ async def present_session(request: Request, session_id: str, payload: Presentati
     drafts = brief.setdefault("drafts", {}).setdefault(language, {})
     if payload.format:
         fields = construction.FIELDS if "construction" in output else request.app.state.registry.get(session.use_case_id).brief_fields
-        questions = [fields[g["field"]][2 if language == "kn-IN" else 1] for g in output["gaps"]]
+        questions = [question_for(fields[g["field"]], language) for g in output["gaps"]]
         drafts.update(document({**output, "prioritized_questions":questions}, language, payload.format))
     output.update(drafts)
     context = {**session.language_context, "output_language":language, "match_output":False}

@@ -23,7 +23,7 @@ from backend.agents.use_cases.real_estate.schemas import ConstructionUpdate
 from backend.agents.validation import confirmed
 from backend.core.providers import LLMResult, ProviderRouter
 from backend.kannada import duration_digits, normalize_amounts
-from backend.languages import detect, mismatched_prose
+from backend.languages import LANGUAGES, WORKSPACE_LANGUAGES, mismatched_prose
 
 logger = structlog.get_logger(__name__)
 
@@ -41,7 +41,7 @@ class BriefUpdate(BaseModel):
     changes: list[Change] = Field(max_length=16)
 
 
-class KannadaSummary(BaseModel):
+class LocalizedSummary(BaseModel):
     summary: str
 
 
@@ -58,9 +58,8 @@ def _numbers(text: str) -> Counter:
     return Counter(re.findall(r"\d+(?:\.\d+)?", re.sub(r"(?<=\d),(?=\d)", "", text)))
 
 
-async def _translate(router: ProviderRouter, text: str, target: str) -> str:
+async def _translate(router: ProviderRouter, text: str, target: str, source: str = "en-IN") -> str:
     """A bounded translation attempt. Reject missing or changed quantities."""
-    source = "en-IN" if target == "kn-IN" else "kn-IN"
     async with asyncio.timeout(6):
         translated = await router.translate(text, source, target)
     if not translated.strip() or _numbers(text) != _numbers(translated):
@@ -72,21 +71,32 @@ async def _translate(router: ProviderRouter, text: str, target: str) -> str:
     return translated
 
 
-async def localize(router: ProviderRouter, english: str) -> str:
+async def localize(router: ProviderRouter, english: str, target: str = "kn-IN") -> str:
     try:
         if len(english) <= 2000:
-            return await _translate(router, english, "kn-IN")
+            return await _translate(router, english, target)
     except (TimeoutError, ValueError, RuntimeError):
         logger.info("brief_translation_fallback")
     async with asyncio.timeout(9):
         result = await router.invoke_llm([
-            SystemMessage(content="Translate the supplied text into natural Kannada. Preserve all digits, names, units and negation. Output only the translation."),
+            SystemMessage(content=f"Translate the supplied text into natural {LANGUAGES[target][0]}. Preserve all digits, names, units and negation. Output only the translation."),
             HumanMessage(content=english)
-        ], tier="fast", temperature=0, structured_schema=KannadaSummary)
+        ], tier="fast", temperature=0, structured_schema=LocalizedSummary)
     translated = result.output.summary
-    if _numbers(english) != _numbers(translated) or detect(translated) != "kn-IN":
-        raise ValueError("Could not verify Kannada translation")
+    if _numbers(english) != _numbers(translated) or any(mismatched_prose({"summary": translated}, {"conversation_language":target,"output_language":target})):
+        raise ValueError("Could not verify translation")
     return translated
+
+
+async def localized_summary(router: ProviderRouter, output: dict, language: str) -> str:
+    brief = output["_brief"]
+    if language in brief["summaries"]:
+        return brief["summaries"][language]
+    if "construction" in output:
+        prose = construction.description(brief["facts"], "value")
+        translated = await localize(router, prose, language) if prose else ""
+        return construction.with_costs(translated, output["construction"], language)
+    return await localize(router, brief["summaries"]["en-IN"], language)
 
 
 def _turn(state: BaseAgentState) -> str:
@@ -112,7 +122,7 @@ def _locked_domain(state: BaseAgentState) -> str | None:
 
 def construction_mode(state: BaseAgentState) -> bool:
     context = state.get("language_context", {})
-    if any(context.get(key, "en-IN") not in {"kn-IN", "en-IN"}
+    if any(context.get(key, "en-IN") not in WORKSPACE_LANGUAGES
            for key in ("conversation_language", "output_language")):
         return False
     domain = _locked_domain(state)
@@ -126,7 +136,7 @@ def _evidence(state: BaseAgentState) -> str:
     return construction.normalize(text) if construction_mode(state) else duration_digits(normalize_amounts(text))
 
 
-def _merge(prior: dict, update: BriefUpdate | ConstructionUpdate, spec: UseCaseSpec, evidence: str, *, building=False) -> dict:
+def _merge(prior: dict, update: BriefUpdate | ConstructionUpdate, spec: UseCaseSpec, evidence: str, *, building=False, answered_fields=()) -> dict:
     fields = construction.FIELDS if building else spec.brief_fields
     facts = dict(prior.get("facts", {}))
     version = prior.get("version", 0) + 1
@@ -139,6 +149,10 @@ def _merge(prior: dict, update: BriefUpdate | ConstructionUpdate, spec: UseCaseS
         if status == "confirmed" and not confirmed(value):
             status = "unconfirmed"
         if item.key in {"budget", "price"} and status == "confirmed":
+            if item.key in facts and facts[item.key]["status"] == "confirmed" and _numbers(value) and (
+                _numbers(value) == _numbers(facts[item.key]["value"]) and not (_numbers(value) & _numbers(evidence))
+            ):
+                continue
             # A correction must be supported by this turn, never an old amount.
             amounts = {n for n in _numbers(value) if float(n) >= 1000}
             if amounts - _numbers(evidence).keys():
@@ -172,19 +186,29 @@ def _merge(prior: dict, update: BriefUpdate | ConstructionUpdate, spec: UseCaseS
         label, sep, answer = line.partition(": ")
         if sep and label in fields and not confirmed(answer):
             changed[label] = {"status":"unconfirmed","value":answer,"turn":version}
+    # A card-only submission must not overwrite unrelated facts repeated by the model.
+    if answered_fields:
+        changed = {key: item for key, item in changed.items() if key in answered_fields}
     if not changed:
         raise ValueError("No recognized requirements")
     facts.update(changed)
     return {"facts":facts, "version":version, "history":[*prior.get("history", []), changed]}
 
 
-def _present(brief: dict, domain: str, fields: dict, kn: bool) -> dict:
+def question_for(field: tuple, language: str) -> str:
+    return field[{"en-IN": 1, "kn-IN": 2, "hi-IN": 3}[language]]
+
+
+def _present(brief: dict, domain: str, fields: dict, language: str) -> dict:
+    kn = language == "kn-IN"
+    hi = language == "hi-IN"
     facts = brief["facts"]
     values = {key: facts[key]["value"] for key in fields if key in facts and facts[key]["status"] == "confirmed"}
     gaps = []
     missing = []
     required = sum(bool(spec[0]) for spec in fields.values())
-    for key, (pillar, en_question, kn_question) in fields.items():
+    for key, field in fields.items():
+        pillar = field[0]
         status = facts.get(key, {}).get("status", "missing")
         if key in values or (not pillar and status in {"missing", "removed"}):
             continue
@@ -192,9 +216,9 @@ def _present(brief: dict, domain: str, fields: dict, kn: bool) -> dict:
             missing.append(pillar)
         gaps.append({
             "field":key, "severity":"critical" if pillar else "recommended",
-            "question":kn_question if kn else en_question,
-            "why_it_matters": ("ವಿವರಗಳು ಹೊಂದಿಕೆಯಾಗುತ್ತಿಲ್ಲ. ದಯವಿಟ್ಟು ಖಚಿತಪಡಿಸಿ." if kn else "Conflicting details need confirmation.")
-                if status == "conflicting" else ("ಈ ವಿವರ ಇನ್ನೂ ಖಚಿತವಾಗಿಲ್ಲ." if kn else "This detail is still unconfirmed.")
+            "question":question_for(field, language),
+            "why_it_matters": ("ವಿವರಗಳು ಹೊಂದಿಕೆಯಾಗುತ್ತಿಲ್ಲ. ದಯವಿಟ್ಟು ಖಚಿತಪಡಿಸಿ." if kn else "विवरण मेल नहीं खाते। कृपया पुष्टि करें।" if hi else "Conflicting details need confirmation.")
+                if status == "conflicting" else ("ಈ ವಿವರ ಇನ್ನೂ ಖಚಿತವಾಗಿಲ್ಲ." if kn else "इसकी पुष्टि अभी बाकी है।" if hi else "This detail is still unconfirmed.")
         })
     score = round(100 * (required - len(missing)) / required)
     if gaps and score == 100:
@@ -218,16 +242,15 @@ def add_brief_nodes(graph, router: ProviderRouter, registry: UseCaseRegistry):
         start = time.monotonic()
         raw = _evidence(state)
         working = raw
-        source = detect(raw)
+        source = state.get("language_context", {}).get("conversation_language", "en-IN")
         rates = construction_mode(state) and construction.rate_update(raw, state.get("prior_output", {}).get("_brief", {}))
-        if not rates and source == "kn-IN" and len(raw) <= 2000 and re.search("[ಀ-೿]",raw):
+        if not rates and source in {"kn-IN","hi-IN"} and len(raw) <= 2000 and re.search("[ಀ-೿]" if source == "kn-IN" else "[ऀ-ॿ]",raw):
             try:
-                working = await _translate(router, raw, "en-IN")
+                working = await _translate(router, raw, "en-IN", source)
             except (RuntimeError, TimeoutError, ValueError):
                 # Use the multilingual model directly if translation is unavailable or lossy.
                 logger.info("brief_native_input_fallback")
-        kn = state.get("language_context", {}).get("conversation_language") == "kn-IN"
-        event = _stage("brief_input", "ಟಿಪ್ಪಣಿ ಪರಿಶೀಲಿಸಲಾಗಿದೆ" if kn else "Checked the note", start)
+        event = _stage("brief_input", "ಟಿಪ್ಪಣಿ ಪರಿಶೀಲಿಸಲಾಗಿದೆ" if source == "kn-IN" else "नोट की जाँच हुई" if source == "hi-IN" else "Checked the note", start)
         return {"working_text":working,"agent_events":[event]}
 
     async def extract(state: BaseAgentState):
@@ -245,11 +268,20 @@ def add_brief_nodes(graph, router: ProviderRouter, registry: UseCaseRegistry):
         current = {k:v["value"] for k,v in prior.get("facts",{}).items() if v["status"] == "confirmed"}
         note = state.get("working_text", "")
         evidence = _evidence(state)
-        data = {"current":current, "note":note}
-        if building and note != evidence:
+        language = state.get("language_context", {}).get("conversation_language", "en-IN")
+        data = {"current":current, "note":note, "conversation_language":language}
+        answered = state.get("answered_fields", []) if prior else []
+        if answered and locked and set(answered) <= set(catalog[locked]):
+            catalog = {locked: answered}
+            data["current"] = {k:v for k,v in current.items() if k in answered}
+            data["answered_fields"] = answered
+        if (building or answered) and note != evidence:
             data["original"] = evidence
         prompt = construction.RULES if building else RULES
+        prompt += "\nInterpret short and transliterated answers in the saved conversation language. Keep the required output fields and languages."
         rates = construction.rate_update(evidence, prior) if building else None
+        if answered:
+            prompt += "\nOnly update answered_fields. Match short answers to their original field keys."
         if rates:
             result = LLMResult(rates, "local", "unit_rates")
         else:
@@ -263,16 +295,16 @@ def add_brief_nodes(graph, router: ProviderRouter, registry: UseCaseRegistry):
         spec = registry.get(domain)
         if not spec or not spec.brief_fields:
             raise ValueError("Unknown brief type")
-        brief = _merge(prior, update, spec, evidence, building=building)
-        kn = state.get("language_context", {}).get("conversation_language") == "kn-IN"
-        output = _present(brief, domain, construction.FIELDS if building else spec.brief_fields, kn)
+        brief = _merge(prior, update, spec, evidence, building=building, answered_fields=answered)
+        kn = language == "kn-IN"
+        output = _present(brief, domain, construction.FIELDS if building else spec.brief_fields, language)
         metrics = construction.metrics if building else spec.brief_metrics
         if metrics:
             output.update(metrics({k:v["value"] for k,v in brief["facts"].items() if v["status"] == "confirmed"}))
         if building:
             brief["summaries"] = construction.summaries(brief["facts"], output["construction"])
             output["summary"] = brief["summaries"]["en-IN"]
-        event = _stage("brief_facts", "ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗಿದೆ" if kn else "Checked requirements", start,
+        event = _stage("brief_facts", "ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗಿದೆ" if kn else "ज़रूरतों की जाँच हुई" if language == "hi-IN" else "Checked requirements", start,
                        total_tokens=result.total_tokens, provider=result.provider, model=result.model,
                        gaps_found=len(output["gaps"]))
         return {"route_use_case":domain,"active_use_case":domain,
@@ -283,14 +315,15 @@ def add_brief_nodes(graph, router: ProviderRouter, registry: UseCaseRegistry):
         start = time.monotonic()
         output = dict(state.get("brief_update", {}))
         target = state.get("language_context", {}).get("output_language")
-        if target == "kn-IN":
+        if target in {"kn-IN", "hi-IN"}:
             try:
-                output["summary"] = output["_brief"]["summaries"].get(target) or await localize(router, output["summary"])
+                output["summary"] = await localized_summary(router, output, target)
                 output["_brief"]["summaries"][target] = output["summary"]
             except (ValueError, RuntimeError, TimeoutError):
                 output["_translation_pending"] = True
+                output["summary"] = ""
         return {"structured_output":output,"agent_events":[_stage("brief_summary",
-            "ಸಾರಾಂಶ ಸಿದ್ಧವಾಗಿದೆ" if target == "kn-IN" else "Summary ready",start)]}
+            "ಸಾರಾಂಶ ಸಿದ್ಧವಾಗಿದೆ" if target == "kn-IN" else "सारांश तैयार है" if target == "hi-IN" else "Summary ready",start)]}
 
     graph.add_node("brief_input",prepare)
     graph.add_node("brief_facts",extract)
@@ -304,17 +337,18 @@ def document(output: dict, language: str, kind: str) -> dict[str, str]:
     """Only compose on request from the version the user reviewed."""
     summary = output["summary"]
     kn = language == "kn-IN"
+    hi = language == "hi-IN"
     questions = output["prioritized_questions"]
     if kind == "note":
         return {"draft_action_message":summary + ("\n\n" + "\n".join(questions) if questions else "")}
-    intro = "ನಮಸ್ಕಾರ, ನಮ್ಮ ಚರ್ಚೆಯ ಮುಖ್ಯ ವಿವರಗಳು ಇಲ್ಲಿವೆ." if kn else "Hello, here are the details from our discussion."
+    intro = "ನಮಸ್ಕಾರ, ನಮ್ಮ ಚರ್ಚೆಯ ಮುಖ್ಯ ವಿವರಗಳು ಇಲ್ಲಿವೆ." if kn else "नमस्ते, हमारी बातचीत का सारांश नीचे है।" if hi else "Hello, here are the details from our discussion."
     if questions:
-        end = "ಈ ವಿವರಗಳನ್ನು ಖಚಿತಪಡಿಸಬಹುದೇ?" if kn else "Could you confirm the remaining details?"
+        end = "ಈ ವಿವರಗಳನ್ನು ಖಚಿತಪಡಿಸಬಹುದೇ?" if kn else "क्या आप बाकी विवरणों की पुष्टि कर सकते हैं?" if hi else "Could you confirm the remaining details?"
         end += "\n" + "\n".join(f"• {q}" for q in questions)
     else:
-        end = "ದಯವಿಟ್ಟು ಪರಿಶೀಲಿಸಿ ನಿಮ್ಮ ಒಪ್ಪಿಗೆ ತಿಳಿಸಿ." if kn else "Please review and confirm that this matches your understanding."
+        end = "ದಯವಿಟ್ಟು ಪರಿಶೀಲಿಸಿ ನಿಮ್ಮ ಒಪ್ಪಿಗೆ ತಿಳಿಸಿ." if kn else "कृपया समीक्षा करके अपनी सहमति दें।" if hi else "Please review and confirm that this matches your understanding."
     body = f"{intro}\n\n{summary}\n\n{end}"
     if kind == "whatsapp":
         return {"whatsapp_follow_up":body}
-    return {"email_subject":"ಚರ್ಚೆಯ ಸಾರಾಂಶ ಮತ್ತು ಮುಂದಿನ ಕ್ರಮಗಳು" if kn else "Discussion summary and next steps",
-            "email_follow_up":body + ("\n\nಧನ್ಯವಾದಗಳು" if kn else "\n\nThank you")}
+    return {"email_subject":"ಚರ್ಚೆಯ ಸಾರಾಂಶ ಮತ್ತು ಮುಂದಿನ ಕ್ರಮಗಳು" if kn else "चर्चा का सारांश और अगले कदम" if hi else "Discussion summary and next steps",
+            "email_follow_up":body + ("\n\nಧನ್ಯವಾದಗಳು" if kn else "\n\nधन्यवाद" if hi else "\n\nThank you")}

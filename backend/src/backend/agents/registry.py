@@ -21,7 +21,7 @@ class UseCaseSpec:
     matches_note: Callable[[str], bool] | None = None
     brief_metrics: Callable[[dict[str,str]], dict] | None = None
     extract_terms: Callable[[str], dict[str, tuple[str,str]]] | None = None
-    brief_fields: dict[str, tuple[str, str, str]] = field(default_factory=dict)
+    brief_fields: dict[str, tuple[str, str, str, str]] = field(default_factory=dict)
 
 
 class UseCaseRegistry:

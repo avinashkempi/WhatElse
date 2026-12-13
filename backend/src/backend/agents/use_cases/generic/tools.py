@@ -54,9 +54,9 @@ def score_generic_clarity(
     return score, missing, checks
 
 BRIEF_FIELDS = {
-    "goal": ("Clear Goal", "What outcome do you want?", "ನಿಮ್ಮ ಉದ್ದೇಶವೇನು?"),
-    "details": ("Concrete Constraints", "Which details are confirmed?", "ಯಾವ ವಿವರಗಳು ಖಚಿತವಾಗಿವೆ?"),
-    "timeline": ("Timeline", "When should this happen?", "ಇದು ಯಾವಾಗ ನಡೆಯಬೇಕು?"),
-    "owners": ("Owners", "Who is responsible?", "ಜವಾಬ್ದಾರಿ ಯಾರದು?"),
-    "budget": ("Budget / Scale", "What is the budget or scale?", "ಬಜೆಟ್ ಅಥವಾ ಪ್ರಮಾಣ ಎಷ್ಟು?"),
+    "goal": ("Clear Goal", "What outcome do you want?", "ನಿಮ್ಮ ಉದ್ದೇಶವೇನು?", "आप क्या हासिल करना चाहते हैं?"),
+    "details": ("Concrete Constraints", "Which details are confirmed?", "ಯಾವ ವಿವರಗಳು ಖಚಿತವಾಗಿವೆ?", "किन बातों की पुष्टि हो चुकी है?"),
+    "timeline": ("Timeline", "When should this happen?", "ಇದು ಯಾವಾಗ ನಡೆಯಬೇಕು?", "यह कब होना चाहिए?"),
+    "owners": ("Owners", "Who is responsible?", "ಜವಾಬ್ದಾರಿ ಯಾರದು?", "ज़िम्मेदारी किसकी है?"),
+    "budget": ("Budget / Scale", "What is the budget or scale?", "ಬಜೆಟ್ ಅಥವಾ ಪ್ರಮಾಣ ಎಷ್ಟು?", "बजट या पैमाना क्या है?"),
 }

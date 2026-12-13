@@ -4,8 +4,6 @@ You are the contractor. The speaker is a homeowner in Mysuru. WhatElse records t
 
 ## Before the audience arrives
 
-1. Run `./start.sh` from the project root. Open http://localhost:5173 in Chrome, allow microphone access, and check that the app says **Ready**. Keep the same browser profile open for the contractor.
-2. Select **ಕನ್ನಡ · Kannada** under **Conversation**, then **ಅದೇ ಭಾಷೆ** for the summary and drafts. Leave **ತ್ವರಿತ ಸಾರಾಂಶ** checked. Use a new brief for each rehearsal.
 3. Rehearse the two turns below once. Keep a completed rehearsal in **History** for use if a provider times out. Use fictional details only. A local review link opens on the demo computer. For the demo, use two tabs on that computer.
 4. For a reliable opening without a microphone, leave **Live mode** off and click **Contractors**. With demo caching enabled this opens a saved Kannada example marked **Cached Demo**. Say it is a saved example. Turning **Live mode** on reprocesses the example. A recording goes through live transcription and analysis. Follow-up analysis needs live providers even after a saved example.
 
@@ -39,7 +37,7 @@ Only separate material and labour totals enter this calculation. Unit rates, per
 
 ## 2. Correct the budget and settle the open questions
 
-In **ಉಳಿದ ಪ್ರಶ್ನೆಗಳು**, use the overall update box below the cards. Paste this as one update for the most repeatable demonstration. Click **Review & Update**.
+In **ಉಳಿದ ಪ್ರಶ್ನೆಗಳು**, use the overall update box below the cards. Paste this as one update for the most repeatable demonstration. Click **ಪರಿಶೀಲಿಸಿ ಮತ್ತು ನವೀಕರಿಸಿ** (Review & Update).
 
 > ಬಜೆಟ್ ನಲವತ್ತು ಲಕ್ಷ ಅಲ್ಲ, ನಲವತ್ತೈದು ಲಕ್ಷ ರೂಪಾಯಿ. ನಕ್ಷೆ ಮತ್ತು ಅನುಮತಿಗಳನ್ನು ನಾನು ಪಡೆಯುತ್ತೇನೆ. ಒಳಾಂಗಣ ಕೆಲಸ ಸೇರಿಲ್ಲ. ಪ್ರತಿ ಹಂತ ಮುಗಿದ ಮೇಲೆ ಪಾವತಿ ಮಾಡುತ್ತೇನೆ.
 

@@ -3,7 +3,9 @@
 import re
 
 BUILD = re.compile(
-    r"\b(?:build(?:ing)?|construct(?:ing)?|construction of|put up)\s+(?:(?:a|an|my|our|new|own|their|the|independent|residential|two|three|four|single|double|storey|story|\d+|bhk|bedroom|sqft|sq\.?|ft\.?)\s+){0,8}(?:house|home|villa|bungalow|duplex)\b"
+    r"(?:घर|मकान|कोठी|आवास)\s*(?:का\s*)?(?:बनव|बना|निर्माण|बनान|बनाए|बनाना)"
+    r"|(?:ghar|makaan)\s+(?:banwa|banva|bana)"
+    r"|\b(?:build(?:ing)?|construct(?:ing)?|construction of|put up)\s+(?:(?:a|an|my|our|new|own|their|the|independent|residential|two|three|four|single|double|storey|story|\d+|bhk|bedroom|sqft|sq\.?|ft\.?)\s+){0,8}(?:house|home|villa|bungalow|duplex)\b"
     r"|\b(?:house|home|villa|residential|bungalow|duplex) (?:build|construction|building)\b"
     r"|ಮನೆ(?:ಯನ್ನು|ಯ|ನಾ)?[\s‌]*(?:ಕಟ್ಟ|ನಿರ್ಮಿ|ನಿರ್ಮಾಣ|ಕಟ್ಸ|ಕಡ್ತ|ಕಟ್ಬ|build|construction)"
     r"|(?:ಕಟ್ಟಿಸ|ನಿರ್ಮಿಸ|ಕಟ್ಟಬೇ)[^.!?]{0,35}ಮನೆ"
@@ -16,7 +18,7 @@ BUILD = re.compile(
 
 def matches(text: str) -> bool:
     if re.search(
-        r"\b(?:website|web app|mobile app|logo|landing page|home page)\b|ವೆಬ್[‌ ]?ಸೈಟ್",
+        r"\b(?:website|web app|mobile app|logo|landing page|home page)\b|वेबसाइट|ऐप|ವೆಬ್[‌ ]?ಸೈಟ್",
         text,
         re.IGNORECASE,
     ):
@@ -31,50 +33,74 @@ FIELDS = {
         "House",
         "What house, floors and rooms should we build?",
         "ಯಾವ ರೀತಿಯ ಮನೆ ಬೇಕು? ಎಷ್ಟು ಮಹಡಿ ಮತ್ತು ಕೊಠಡಿಗಳು ಬೇಕು?",
+        "कैसा घर बनवाना है? कितनी मंज़िलें और कमरे चाहिए?",
     ),
-    "location": ("Location", "Where is the site?", "ನಿವೇಶನ ಎಲ್ಲಿದೆ?"),
+    "location": ("Location", "Where is the site?", "ನಿವೇಶನ ಎಲ್ಲಿದೆ?", "प्लॉट कहाँ है?"),
     "area": (
         "Built-up area",
         "What is the total built-up area in sq ft, excluding open land?",
         "ಎಲ್ಲ ಮಹಡಿಗಳ ಒಟ್ಟು ನಿರ್ಮಾಣ ವಿಸ್ತೀರ್ಣ ಎಷ್ಟು ಚದರ ಅಡಿ?",
+        "सभी मंज़िलों का कुल निर्मित क्षेत्रफल कितने वर्ग फुट है?",
     ),
     "budget": (
         "Budget",
         "What is your total construction budget?",
         "ಮನೆ ಕಟ್ಟಲು ನಿಮ್ಮ ಒಟ್ಟು ಬಜೆಟ್ ಎಷ್ಟು?",
+        "घर बनाने का कुल बजट कितना है?",
     ),
     "materials": (
         "Materials",
         "What is the total material allowance, excluding labour?",
         "ಕೂಲಿ ಹೊರತುಪಡಿಸಿ ಸಾಮಗ್ರಿಗಳ ಒಟ್ಟು ವೆಚ್ಚ ಎಷ್ಟು?",
+        "मज़दूरी के बिना सामग्री का कुल खर्च कितना है?",
     ),
-    "labour": ("Labour", "What is the separate labour estimate?", "ಪ್ರತ್ಯೇಕ ಕೂಲಿ ವೆಚ್ಚ ಎಷ್ಟು?"),
-    "timeline": ("Timeline", "When should construction finish?", "ಮನೆ ಯಾವಾಗ ಪೂರ್ಣಗೊಳ್ಳಬೇಕು?"),
+    "labour": (
+        "Labour",
+        "What is the separate labour estimate?",
+        "ಪ್ರತ್ಯೇಕ ಕೂಲಿ ವೆಚ್ಚ ಎಷ್ಟು?",
+        "मज़दूरी का अलग खर्च कितना है?",
+    ),
+    "timeline": (
+        "Timeline",
+        "When should construction finish?",
+        "ಮನೆ ಯಾವಾಗ ಪೂರ್ಣಗೊಳ್ಳಬೇಕು?",
+        "घर कब तक तैयार होना चाहिए?",
+    ),
     "legal": (
         "Approvals",
         "Who handles the plans and approvals, and what is their status?",
         "ನಕ್ಷೆ ಮತ್ತು ಅನುಮತಿಗಳ ಜವಾಬ್ದಾರಿ ಯಾರದು? ಈಗಿನ ಸ್ಥಿತಿ ಏನು?",
+        "नक्शे और अनुमतियों की ज़िम्मेदारी किसकी है और अभी क्या स्थिति है?",
     ),
     "exclusions": (
         "Scope",
         "What is included or excluded from the work?",
         "ಕೆಲಸದಲ್ಲಿ ಏನು ಸೇರಿದೆ? ಏನು ಸೇರಿಲ್ಲ?",
+        "काम में क्या शामिल है और क्या नहीं?",
     ),
     "payment": (
         "Payment",
         "How should stage payments work?",
         "ಹಂತವಾರು ಪಾವತಿ ಹೇಗೆ ಮಾಡಬೇಕು?",
+        "हर चरण का भुगतान कैसे होगा?",
     ),
     "details": (
         "",
         "Which materials, quantities and unit rates apply?",
         "ಸಾಮಗ್ರಿಗಳ ವಿಧ, ಪ್ರಮಾಣ ಮತ್ತು ದರ ಎಷ್ಟು?",
+        "सामग्री का प्रकार, मात्रा और दर क्या है?",
     ),
-    "costs": ("", "What other costs or allowances apply?", "ಇತರ ವೆಚ್ಚಗಳು ಯಾವುವು?"),
+    "costs": (
+        "",
+        "What other costs or allowances apply?",
+        "ಇತರ ವೆಚ್ಚಗಳು ಯಾವುವು?",
+        "और क्या खर्च हैं?",
+    ),
     "observations": (
         "",
         "What else should we know about the site?",
         "ನಿವೇಶನದ ಬಗ್ಗೆ ಬೇರೆ ಯಾವ ಮಾಹಿತಿ ಇದೆ?",
+        "प्लॉट के बारे में और क्या जानना चाहिए?",
     ),
 }
 
@@ -83,7 +109,7 @@ Return changes only, merge additions and replace corrections. Use removed only f
 unconfirmed for undecided terms and conflicting for unresolved alternatives. The original overrides translation.
 You are the construction contractor recording a homeowner's requirements.
 Write a client-facing recap, never a broker message or binding quote. Use ONLY these keys.
-property = house type, floors and rooms. location = site address. area = total built-up sq ft ONLY.
+property = house type, floors and rooms. Never change rooms into bedrooms unless explicitly stated. location = site address. area = total built-up sq ft ONLY.
 observations = plot dimensions, site constraints and other notes. Never equate site size with built-up area.
 budget = client ceiling. materials = explicit separate total for materials only. labour = separate labour total.
 For each of these three money keys give a short labelled sentence with ONE full INR amount.
@@ -122,39 +148,60 @@ def metrics(values: dict[str, str]) -> dict:
 
 
 LABELS = {
-    "budget": ("Client budget", "ಗ್ರಾಹಕರ ಬಜೆಟ್"),
-    "materials": ("Materials", "ಸಾಮಗ್ರಿಗಳ ವೆಚ್ಚ"),
-    "labour": ("Labour", "ಕೂಲಿ ವೆಚ್ಚ"),
-    "subtotal": ("Materials and labour only", "ಸಾಮಗ್ರಿ ಮತ್ತು ಕೂಲಿ ಮಾತ್ರ"),
-    "difference": ("Budget less these two costs", "ಈ ಎರಡು ವೆಚ್ಚಗಳನ್ನು ಕಳೆದ ನಂತರದ ಮೊತ್ತ"),
-    "over": ("Over budget by", "ಬಜೆಟ್ ಮೀರಿದ ಮೊತ್ತ"),
+    "budget": ("Client budget", "ಗ್ರಾಹಕರ ಬಜೆಟ್", "ग्राहक का बजट"),
+    "materials": ("Materials", "ಸಾಮಗ್ರಿಗಳ ವೆಚ್ಚ", "सामग्री का खर्च"),
+    "labour": ("Labour", "ಕೂಲಿ ವೆಚ್ಚ", "मज़दूरी"),
+    "subtotal": (
+        "Materials and labour only",
+        "ಸಾಮಗ್ರಿ ಮತ್ತು ಕೂಲಿ ಮಾತ್ರ",
+        "केवल सामग्री और मज़दूरी का कुल खर्च",
+    ),
+    "difference": (
+        "Budget less these two costs",
+        "ಈ ಎರಡು ವೆಚ್ಚಗಳನ್ನು ಕಳೆದ ನಂತರದ ಮೊತ್ತ",
+        "इन दोनों खर्चों के बाद बची राशि",
+    ),
+    "over": ("Over budget by", "ಬಜೆಟ್ ಮೀರಿದ ಮೊತ್ತ", "बजट से अधिक खर्च"),
 }
 
 
-def summaries(facts: dict, money: dict) -> dict:
-    result = {}
-    for index, (lang, field) in enumerate((("en-IN", "value"), ("kn-IN", "kannada"))):
-        parts = [
-            facts[key][field].rstrip(". ") + "."
-            for key in FIELDS
-            if key not in LABELS
-            and key in facts
-            and facts[key]["status"] == "confirmed"
-        ]
-        for key, number in money.items():
-            if number is None:
-                continue
-            label = LABELS["over" if number < 0 else key][index]
-            digits = str(abs(number))
-            prefix = re.sub(r"(\d)(?=(\d{2})+$)", r"\1,", digits[:-3])
-            parts.append(f"{label} ₹{prefix + ',' if prefix else ''}{digits[-3:]}.")
+def description(facts: dict, field: str) -> str:
+    return "\n".join(
+        facts[key][field].rstrip(". ") + "."
+        for key in FIELDS
+        if key not in LABELS and key in facts and facts[key]["status"] == "confirmed"
+    )
+
+
+def with_costs(text: str, money: dict, language: str) -> str:
+    """Use fixed cost labels so translation cannot reverse a surplus or deficit."""
+    index = {"en-IN": 0, "kn-IN": 1, "hi-IN": 2}[language]
+    parts = [text] if text else []
+    for key, number in money.items():
+        if number is None:
+            continue
+        label = LABELS["over" if number < 0 else key][index]
+        digits = str(abs(number))
+        prefix = re.sub(r"(\d)(?=(\d{2})+$)", r"\1,", digits[:-3])
         parts.append(
-            "ಚರ್ಚೆಗಾಗಿ ಮಾತ್ರ. ಇದು ಅಂತಿಮ ದರಪಟ್ಟಿಯಲ್ಲ."
-            if index
-            else "For discussion only. This is not a final quote."
+            f"{label} ₹{prefix + ',' if prefix else ''}{digits[-3:]}"
+            + ("।" if index == 2 else ".")
         )
-        result[lang] = "\n".join(parts)
-    return result
+    parts.append(
+        (
+            "For discussion only. This is not a final quote.",
+            "ಚರ್ಚೆಗಾಗಿ ಮಾತ್ರ. ಇದು ಅಂತಿಮ ದರಪಟ್ಟಿಯಲ್ಲ.",
+            "केवल चर्चा के लिए। यह अंतिम कोटेशन नहीं है।",
+        )[index]
+    )
+    return "\n".join(parts)
+
+
+def summaries(facts: dict, money: dict) -> dict:
+    return {
+        lang: with_costs(description(facts, field), money, lang)
+        for lang, field in (("en-IN", "value"), ("kn-IN", "kannada"))
+    }
 
 
 def normalize(text: str) -> str:
@@ -172,6 +219,64 @@ def normalize(text: str) -> str:
         text,
     )
     text = duration_digits(normalize_amounts(text))
+    hindi = [
+        "शून्य",
+        "एक",
+        "दो",
+        "तीन",
+        "चार",
+        "पाँच",
+        "छह",
+        "सात",
+        "आठ",
+        "नौ",
+        "दस",
+        "ग्यारह",
+        "बारह",
+        "तेरह",
+        "चौदह",
+        "पंद्रह",
+        "सोलह",
+        "सत्रह",
+        "अठारह",
+        "उन्नीस",
+        "बीस",
+    ]
+    counts = {word: i for i, word in enumerate(hindi)}
+    counts.update(
+        {
+            "पांच": 5,
+            "छः": 6,
+            "पच्चीस": 25,
+            "तीस": 30,
+            "पैंतीस": 35,
+            "चालीस": 40,
+            "पैंतालीस": 45,
+            "पचास": 50,
+            "साठ": 60,
+            "सत्तर": 70,
+            "अस्सी": 80,
+            "नब्बे": 90,
+            "सौ": 100,
+        }
+    )
+    text = re.sub(
+        r"(?<![ऀ-ॿ])("
+        + "|".join(counts)
+        + r")(?=\s+(?:लाख|करोड़|हज़ार|हजार|महीन|कमर|मंज़िल))",
+        lambda m: str(counts[m[1]]),
+        text,
+    )
+    text = re.sub(
+        r"(?<![\d.,])(\d{1,10}(?:\.\d{1,5})?)\s*(लाख|करोड़|करोड|हज़ार|हजार)",
+        lambda m: format(
+            (
+                Decimal(m[1]) * {"ल": 100000, "क": 10000000, "ह": 1000}[m[2][0]]
+            ).normalize(),
+            "f",
+        ),
+        text,
+    )
     text = re.sub(r"(?<=\d),(?=\d)", "", text)
     text = re.sub(r"\d", lambda m: str(int(m[0])), text)
     text = re.sub(
@@ -193,9 +298,9 @@ def normalize(text: str) -> str:
 
 
 _MONEY = {
-    "budget": r"ಬಜೆಟ್|budget",
-    "materials": r"ಸಾಮಗ್ರಿಗಳ(?: ಒಟ್ಟು)? ವೆಚ್ಚ|materials?(?: total)?(?: cost)?",
-    "labour": r"ಕೂಲಿ(?: ವೆಚ್ಚ)?|labou?r(?: cost)?",
+    "budget": r"ಬಜೆಟ್|budget|बजट",
+    "materials": r"सामग्री(?: का खर्च)?|ಸಾಮಗ್ರಿಗಳ(?: ಒಟ್ಟು)? ವೆಚ್ಚ|materials?(?: total)?(?: cost)?",
+    "labour": r"ಮಜೂರಿ|कुल मज़दूरी|मज़?दूरी|ಕೂಲಿ(?: ವೆಚ್ಚ)?|labou?r(?: cost)?",
 }
 
 
@@ -205,7 +310,12 @@ def reconcile(changed: dict, evidence: str, version: int) -> None:
     def record(key, en, kn, status="confirmed"):
         changed[key] = {"value": en, "kannada": kn, "turn": version, "status": status}
 
-    lines = [line.strip(" -") for line in re.split(r"\n+|[.!?,;]+(?:\s+|$)", evidence)]
+    lines = [
+        line.strip(" -")
+        for line in re.split(
+            r"\n+|।|[.!?,;]+(?:\s+|$)|\s+और\s+(?=(?:मज़?दूरी|सामग्री|बजट)\s)", evidence
+        )
+    ]
     for key, label in _MONEY.items():
         candidates = [
             s for s in lines if re.match(f"(?:{label})(?:\\s|:|₹)", s, re.IGNORECASE)
@@ -215,7 +325,7 @@ def reconcile(changed: dict, evidence: str, version: int) -> None:
         amounts = set()
         for line in candidates:
             match = re.fullmatch(
-                rf"(?:{label})\s*:?\s*(?:is\s+)?(?:₹|INR)?\s*(\d{{4,14}})(?:\s*(?:ರೂಪಾಯಿ|INR|rupees))?",
+                rf"(?:{label})\s*:?\s*(?:is\s+)?(?:₹|INR)?\s*(\d{{4,14}})(?:\s*(?:ರೂಪಾಯಿ|INR|rupees|रुपये))?(?:\s+है)?",
                 line,
                 re.IGNORECASE,
             )
@@ -228,6 +338,13 @@ def reconcile(changed: dict, evidence: str, version: int) -> None:
             record(key, "", "", "conflicting")
 
     for line in lines:
+        house = re.search(r"(\d+) कमरों (?:का|वाला) (घर|मकान) (?:बनाना|बनवाना) है$", line)
+        if house and changed.get("property", {}).get("status") != "confirmed":
+            record(
+                "property",
+                f"Build a house with {house[1]} rooms",
+                f"{house[1]} ಕೊಠಡಿಗಳ ಮನೆ ಕಟ್ಟಬೇಕು",
+            )
         rooms = re.search(r"(\d+)\s*ಬೆಡ್[‌ ]?ರೂ(?:ಮ್|ಂ)\s+ಮನೆ\s*ಕಟ್ಟಿಸಬೇಕು$", line)
         if rooms and changed.get("property", {}).get("status") != "confirmed":
             record("property", f"Build a {rooms[1]}-bedroom house", rooms[0])

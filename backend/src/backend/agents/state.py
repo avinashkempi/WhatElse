@@ -87,6 +87,7 @@ class BaseAgentState(TypedDict, total=False):
     working_text: str
     brief_update: dict[str, Any]
     follow_up_answers: list[str]
+    answered_fields: list[str]
     override_use_case: str | None
     active_use_case: str | None
     is_refine: bool

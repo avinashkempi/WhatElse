@@ -114,16 +114,16 @@ async def index_completed_brief(
 
 # Field ID -> coverage pillar, English question, Kannada question. Optional facts have no pillar.
 BRIEF_FIELDS = {
-    "deliverables": ("Deliverables", "What should be delivered?", "ಏನೇನು ತಯಾರಿಸಿ ಕೊಡಬೇಕು?"),
-    "timeline": ("Timeline", "When is delivery due?", "ಕೆಲಸ ಯಾವಾಗ ಮುಗಿಯಬೇಕು?"),
-    "budget": ("Budget", "What is the agreed budget?", "ಒಪ್ಪಿದ ಬಜೆಟ್ ಎಷ್ಟು?"),
-    "payment": ("Budget & Payment Terms", "How and when will payments be made?", "ಹಣವನ್ನು ಹೇಗೆ ಮತ್ತು ಯಾವಾಗ ಪಾವತಿಸುತ್ತಾರೆ?"),
-    "acceptance": ("Acceptance Criteria", "How will the client approve the work?", "ಗ್ರಾಹಕರು ಕೆಲಸವನ್ನು ಹೇಗೆ ಅನುಮೋದಿಸುತ್ತಾರೆ?"),
-    "revisions": ("Exclusions / Revision Limits", "How many revisions are included?", "ಎಷ್ಟು ತಿದ್ದುಪಡಿಗಳಿಗೆ ಅವಕಾಶವಿದೆ?"),
-    "exclusions": ("Exclusions", "What is outside the scope?", "ಕೆಲಸದ ವ್ಯಾಪ್ತಿಯಲ್ಲಿ ಏನು ಸೇರಿಲ್ಲ?"),
-    "support": ("", "How long is support included?", "ಎಷ್ಟು ಸಮಯ ಬೆಂಬಲ ಸಿಗುತ್ತದೆ?"),
-    "client_inputs": ("", "What will the client supply?", "ಗ್ರಾಹಕರು ಏನು ಒದಗಿಸುತ್ತಾರೆ?"),
-    "technology": ("", "Which integrations are required?", "ಯಾವ ತಂತ್ರಜ್ಞಾನಗಳು ಬೇಕು?"),
+    "deliverables": ("Deliverables", "What should be delivered?", "ಏನೇನು ತಯಾರಿಸಿ ಕೊಡಬೇಕು?", "क्या तैयार करके देना है?"),
+    "timeline": ("Timeline", "When is delivery due?", "ಕೆಲಸ ಯಾವಾಗ ಮುಗಿಯಬೇಕು?", "काम कब तक पूरा करना है?"),
+    "budget": ("Budget", "What is the agreed budget?", "ಒಪ್ಪಿದ ಬಜೆಟ್ ಎಷ್ಟು?", "सहमत बजट कितना है?"),
+    "payment": ("Budget & Payment Terms", "How and when will payments be made?", "ಹಣವನ್ನು ಹೇಗೆ ಮತ್ತು ಯಾವಾಗ ಪಾವತಿಸುತ್ತಾರೆ?", "भुगतान कब और कैसे किया जाएगा?"),
+    "acceptance": ("Acceptance Criteria", "How will the client approve the work?", "ಗ್ರಾಹಕರು ಕೆಲಸವನ್ನು ಹೇಗೆ ಅನುಮೋದಿಸುತ್ತಾರೆ?", "ग्राहक काम की मंज़ूरी कैसे देंगे?"),
+    "revisions": ("Exclusions / Revision Limits", "How many revisions are included?", "ಎಷ್ಟು ತಿದ್ದುಪಡಿಗಳಿಗೆ ಅವಕಾಶವಿದೆ?", "कितने संशोधन शामिल हैं?"),
+    "exclusions": ("Exclusions", "What is outside the scope?", "ಕೆಲಸದ ವ್ಯಾಪ್ತಿಯಲ್ಲಿ ಏನು ಸೇರಿಲ್ಲ?", "कौन से काम शामिल नहीं हैं?"),
+    "support": ("", "How long is support included?", "ಎಷ್ಟು ಸಮಯ ಬೆಂಬಲ ಸಿಗುತ್ತದೆ?", "कितने समय तक सहायता दी जाएगी?"),
+    "client_inputs": ("", "What will the client supply?", "ಗ್ರಾಹಕರು ಏನು ಒದಗಿಸುತ್ತಾರೆ?", "ग्राहक क्या उपलब्ध कराएंगे?"),
+    "technology": ("", "Which integrations are required?", "ಯಾವ ತಂತ್ರಜ್ಞಾನಗಳು ಬೇಕು?", "किन सेवाओं को जोड़ना है?"),
 }
 
 

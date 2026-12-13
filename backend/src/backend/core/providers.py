@@ -25,6 +25,7 @@ from backend.kannada import normalize_amounts
 from backend.languages import (
     DIRECT,
     LANGUAGES,
+    WORKSPACE_LANGUAGES,
     canonical,
     detect,
     mismatched_prose,
@@ -586,26 +587,36 @@ class ProviderRouter:
                 continue
             try:
                 if provider_name == "groq":
-                    return await execute_with_pool(
+                    result = await execute_with_pool(
                         pool,
                         lambda k: self._transcribe_groq(
                             k, audio_bytes, filename, language
                         ),
                     )
-                if provider_name == "sarvam":
-                    return await execute_with_pool(
+                elif provider_name == "sarvam":
+                    result = await execute_with_pool(
                         pool,
                         lambda k: self._transcribe_sarvam(
                             k, audio_bytes, filename, content_type, language
                         ),
                     )
-                if provider_name == "gemini":
-                    return await execute_with_pool(
+                else:
+                    result = await execute_with_pool(
                         pool,
                         lambda k: self._transcribe_gemini(
                             k, audio_bytes, content_type, language
                         ),
                     )
+                # A forced language hint isn't always respected by speech providers.
+                # Allow numbers and Latin names, retry an unexpected Indic script.
+                if language in WORKSPACE_LANGUAGES:
+                    script = detect(result.text)
+                    if script not in {None, language, "en-IN"} and not (
+                        language == "hi-IN" and script in {"mr-IN", "ne-IN"}
+                    ):
+                        continue
+                if result.text.strip():
+                    return result
             except ProviderExhaustedError as exc:
                 errors.append(str(exc))
 

@@ -1,3 +1,4 @@
+import { fieldName, wording } from "../workspaceLanguage";
 import { useEffect, useId, useState } from "react";
 import {
   Calendar,
@@ -18,6 +19,7 @@ import {
 import { GapItem } from "../api/client";
 
 interface MissingDetailCardProps {
+  language?: string;
   gap: GapItem;
   attachedAnswer: string;
   isRecordingThis: boolean;
@@ -43,6 +45,7 @@ function getFieldIcon(field: string) {
 }
 
 export function MissingDetailCard({
+  language,
   gap,
   attachedAnswer,
   isRecordingThis,
@@ -53,6 +56,8 @@ export function MissingDetailCard({
   onChangeAnswer,
   onClearAnswer,
 }: MissingDetailCardProps) {
+  const t = wording(language);
+  const label = fieldName(gap.field, language);
   const tooltipId = useId();
 
 
@@ -98,7 +103,7 @@ export function MissingDetailCard({
             </span>
             <div className="min-w-0">
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                {gap.field}
+                {label}
               </h3>
               <div className="flex items-center gap-1.5">
                 <span
@@ -112,7 +117,7 @@ export function MissingDetailCard({
                   aria-hidden="true"
                 />
                 <span className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
-                  {hasAnswer ? "Attached" : isCritical ? "Essential" : "Helpful"}
+                  {hasAnswer ? t("Attached", "ಸೇರಿಸಲಾಗಿದೆ", "जोड़ा गया") : isCritical ? t("Essential", "ಅಗತ್ಯ", "ज़रूरी") : t("Helpful", "ಉಪಯುಕ್ತ", "सहायक")}
                 </span>
               </div>
             </div>
@@ -121,13 +126,13 @@ export function MissingDetailCard({
           {gap.why_it_matters && (
               <button
                 type="button"
-                aria-label={`Why ${gap.field} is needed`}
+                aria-label={t(`Why ${label} is needed`, `${label} ಏಕೆ ಬೇಕು?`, `${label} क्यों ज़रूरी है?`)}
                 aria-expanded={whyOpen}
                 aria-controls={tooltipId}
                 onClick={() => setWhyOpen((prev) => !prev)}
                 className="tactile-press inline-flex min-h-8 shrink-0 items-center justify-center rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
               >
-                Why?
+                {t("Why?", "ಏಕೆ?", "क्यों?")}
               </button>
 
           )}
@@ -147,14 +152,15 @@ export function MissingDetailCard({
         {editingText ? (
           <div className="space-y-2 rounded-sm border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2.5 focus-within:border-[var(--brand)]">
             <label htmlFor={`gap-input-${tooltipId}`} className="visually-hidden">
-              Answer for {gap.field}
+              {t("Answer", "ಉತ್ತರ", "उत्तर")} · {label}
             </label>
-            <textarea dir="auto"
+            <textarea lang={language} dir="auto"
               id={`gap-input-${tooltipId}`}
               rows={2}
               value={draftText}
               onChange={(e) => setDraftText(e.target.value)}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
                 if (e.key === "Escape") {
                   setDraftText(attachedAnswer);
                   setEditingText(false);
@@ -163,7 +169,7 @@ export function MissingDetailCard({
                   commitDraft();
                 }
               }}
-              placeholder={`Add details for ${gap.field.toLowerCase()}...`}
+              placeholder={t(`Add details for ${label}...`, "ವಿವರಗಳನ್ನು ಇಲ್ಲಿ ಬರೆಯಿರಿ…", "यहाँ विवरण लिखें…")}
               autoFocus
               className="w-full resize-none rounded-sm bg-transparent px-1 py-0.5 text-xs leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
@@ -176,7 +182,7 @@ export function MissingDetailCard({
                 }}
                 className="inline-flex min-h-8 items-center rounded-sm px-2.5 py-1 font-mono text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               >
-                Cancel
+                {t("Cancel", "ರದ್ದುಮಾಡಿ", "रद्द करें")}
               </button>
               <button
                 type="button"
@@ -184,7 +190,7 @@ export function MissingDetailCard({
                 className="tactile-press inline-flex min-h-8 items-center gap-1 rounded-sm bg-[var(--accent)] px-3 py-1 font-mono text-[11px] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
               >
                 <Check className="h-3 w-3" aria-hidden="true" />
-                <span>Attach</span>
+                <span>{t("Attach", "ಸೇರಿಸಿ", "जोड़ें")}</span>
               </button>
             </div>
           </div>
@@ -199,7 +205,7 @@ export function MissingDetailCard({
                   type="button"
                   onClick={() => setEditingText(true)}
                   disabled={disabled || isRecordingThis || isTranscribingThis}
-                  aria-label={`Edit ${gap.field} answer`}
+                  aria-label={t(`Edit ${label} answer`, `${label} ಉತ್ತರ ಬದಲಿಸಿ`, `${label} का उत्तर बदलें`)}
                   className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] disabled:opacity-40"
                 >
                   <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
@@ -208,7 +214,7 @@ export function MissingDetailCard({
                   type="button"
                   onClick={onClearAnswer}
                   disabled={disabled || isRecordingThis || isTranscribingThis}
-                  aria-label={`Remove ${gap.field} answer`}
+                  aria-label={t(`Remove ${label} answer`, `${label} ಉತ್ತರ ತೆಗೆಯಿರಿ`, `${label} का उत्तर हटाएं`)}
                   className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--status-danger)] disabled:opacity-40"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -218,7 +224,7 @@ export function MissingDetailCard({
             <div className="mt-2 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2">
               <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-[var(--status-success)]">
                 <Check className="h-3 w-3" aria-hidden="true" />
-                <span>Ready for review</span>
+                <span>{t("Ready for review", "ಪರಿಶೀಲನೆಗೆ ಸಿದ್ಧ", "समीक्षा के लिए तैयार")}</span>
               </span>
               <button
                 type="button"
@@ -229,12 +235,12 @@ export function MissingDetailCard({
                 {isRecordingThis ? (
                   <>
                     <Square className="h-3 w-3 fill-current text-[var(--status-danger)]" aria-hidden="true" />
-                    <span className="text-[var(--status-danger)]">Stop</span>
+                    <span className="text-[var(--status-danger)]">{t("Stop", "ನಿಲ್ಲಿಸಿ", "रोकें")}</span>
                   </>
                 ) : (
                   <>
                     <Mic className="h-3 w-3" aria-hidden="true" />
-                    <span>Re-record</span>
+                    <span>{t("Re-record", "ಮತ್ತೆ ದಾಖಲಿಸಿ", "फिर रिकॉर्ड करें")}</span>
                   </>
                 )}
               </button>
@@ -260,14 +266,14 @@ export function MissingDetailCard({
                     <span className="eq-bar h-2 w-0.5 bg-current" />
                   </span>
                   <Square className="h-3 w-3 fill-current" aria-hidden="true" />
-                  <span>Stop</span>
+                  <span>{t("Stop", "ನಿಲ್ಲಿಸಿ", "रोकें")}</span>
                 </>
               ) : isTranscribingThis ? (
-                <span>Adding note...</span>
+                <span>{t("Adding note...", "ಸೇರಿಸಲಾಗುತ್ತಿದೆ…", "जोड़ रहे हैं…")}</span>
               ) : (
                 <>
                   <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Record</span>
+                  <span>{t("Record", "ದಾಖಲಿಸಿ", "रिकॉर्ड करें")}</span>
                 </>
               )}
             </button>
@@ -279,7 +285,7 @@ export function MissingDetailCard({
               className="tactile-press inline-flex min-h-9 items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] px-3 py-1.5 font-mono text-xs text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Type</span>
+              <span>{t("Type", "ಬರೆಯಿರಿ", "लिखें")}</span>
             </button>
           </div>
         )}

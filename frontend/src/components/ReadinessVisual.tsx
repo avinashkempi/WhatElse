@@ -1,3 +1,4 @@
+import { wording } from "../workspaceLanguage";
 import {
   AlertTriangle,
   Calendar,
@@ -19,7 +20,7 @@ import {
 
 interface ReadinessVisualProps {
   useCaseId: string;
-  kannada?: boolean;
+  language?: string;
   score: number;
   missingPillars: string[];
   output: Record<string, unknown>;
@@ -141,23 +142,24 @@ export function ReadinessRing({
 
 export function ReadinessVisual({
   useCaseId,
-  kannada,
+  language,
   score,
   missingPillars,
   output,
 }: ReadinessVisualProps) {
+  const t = wording(language);
   const building = Boolean(output.construction);
   const constructionPillars: PillarDef[] = [
-    { label: kannada ? "ಮನೆ" : "House", matchKey: "House", icon: Home },
-    { label: kannada ? "ಸ್ಥಳ" : "Location", matchKey: "Location", icon: MapPin },
-    { label: kannada ? "ವಿಸ್ತೀರ್ಣ" : "Built-up area", matchKey: "Built-up area", icon: Scale },
-    { label: kannada ? "ಬಜೆಟ್" : "Budget", matchKey: "Budget", icon: Wallet },
-    { label: kannada ? "ಸಾಮಗ್ರಿ" : "Materials", matchKey: "Materials", icon: Layers },
-    { label: kannada ? "ಕೂಲಿ" : "Labour", matchKey: "Labour", icon: Users },
-    { label: kannada ? "ಅವಧಿ" : "Timeline", matchKey: "Timeline", icon: Calendar },
-    { label: kannada ? "ಅನುಮತಿ" : "Approvals", matchKey: "Approvals", icon: ShieldCheck },
-    { label: kannada ? "ಕೆಲಸದ ವ್ಯಾಪ್ತಿ" : "Scope", matchKey: "Scope", icon: Target },
-    { label: kannada ? "ಪಾವತಿ" : "Payment", matchKey: "Payment", icon: IndianRupee },
+    { label: t("House", "ಮನೆ", "घर"), matchKey: "House", icon: Home },
+    { label: t("Location", "ಸ್ಥಳ", "स्थान"), matchKey: "Location", icon: MapPin },
+    { label: t("Built-up area", "ವಿಸ್ತೀರ್ಣ", "निर्मित क्षेत्र"), matchKey: "Built-up area", icon: Scale },
+    { label: t("Budget", "ಬಜೆಟ್", "बजट"), matchKey: "Budget", icon: Wallet },
+    { label: t("Materials", "ಸಾಮಗ್ರಿ", "सामग्री"), matchKey: "Materials", icon: Layers },
+    { label: t("Labour", "ಕೂಲಿ", "मज़दूरी"), matchKey: "Labour", icon: Users },
+    { label: t("Timeline", "ಅವಧಿ", "समय सीमा"), matchKey: "Timeline", icon: Calendar },
+    { label: t("Approvals", "ಅನುಮತಿ", "अनुमतियाँ"), matchKey: "Approvals", icon: ShieldCheck },
+    { label: t("Scope", "ಕೆಲಸದ ವ್ಯಾಪ್ತಿ", "काम का दायरा"), matchKey: "Scope", icon: Target },
+    { label: t("Payment", "ಪಾವತಿ", "भुगतान"), matchKey: "Payment", icon: IndianRupee },
   ];
   const pillars = building ? constructionPillars : DOMAIN_PILLARS[useCaseId] || DOMAIN_PILLARS.generic;
   const status = getQualitativeStatus(score);
@@ -180,10 +182,10 @@ export function ReadinessVisual({
           <div className="flex items-center gap-3">
             <div>
               <p className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
-                Coverage Overview
+                {t("Coverage Overview", "ವಿವರಗಳ ಸ್ಥಿತಿ", "विवरण की स्थिति")}
               </p>
               <p className="mt-0.5 text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
-                {status.label}
+                {score >= 80 ? t(status.label,"ಮುಖ್ಯ ವಿವರಗಳು ಲಭ್ಯವಿವೆ","मुख्य विवरण मिल गए हैं") : score >= 55 ? t(status.label,"ಬಹುತೇಕ ಸಿದ್ಧ","लगभग तैयार") : t(status.label,"ಮುಖ್ಯ ವಿವರಗಳು ಬೇಕು","मुख्य विवरण चाहिए")}
               </p>
             </div>
           </div>
@@ -191,11 +193,11 @@ export function ReadinessVisual({
           <div className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-[var(--status-success)]" />
-              Covered
+              {t("Covered", "ಸೇರಿಸಲಾಗಿದೆ", "मिल गया")}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full border border-[var(--status-warning)]" />
-              Missing
+              {t("Missing", "ಬಾಕಿ", "बाकी")}
             </span>
           </div>
         </div>

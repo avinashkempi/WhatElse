@@ -70,7 +70,7 @@ async def transcribe_audio(
     detected = canonical(result.language) if language in {None, "auto"} else None
     return {
         "text": result.text,
-        "language": detected or detect(result.text) or "auto",
+        "language": canonical(language) or detected or detect(result.text) or "auto",
         "confidence": result.confidence if detected else None,
         "provider": result.provider,
         "model": result.model,

@@ -91,14 +91,14 @@ def score_property_readiness(extracted: PropertyExtract) -> tuple[int, list[str]
     return score, missing, metrics
 
 BRIEF_FIELDS = {
-    "property": ("Property Type / Config", "What kind of property is it?", "ಇದು ಯಾವ ರೀತಿಯ ಆಸ್ತಿ?"),
-    "location": ("Location", "Where is the property?", "ಆಸ್ತಿ ಎಲ್ಲಿದೆ?"),
-    "price": ("Asking Price", "What is the asking price or rent?", "ಬೆಲೆ ಅಥವಾ ಬಾಡಿಗೆ ಎಷ್ಟು?"),
-    "legal": ("RERA / Title", "Which documents were verified?", "ಯಾವ ದಾಖಲೆಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗಿದೆ?"),
-    "availability": ("Possession", "When is it available?", "ಯಾವಾಗ ಲಭ್ಯವಾಗುತ್ತದೆ?"),
-    "costs": ("Possession & Hidden Charges", "What other costs apply?", "ಹೆಚ್ಚುವರಿ ವೆಚ್ಚಗಳು ಯಾವುವು?"),
-    "area": ("", "What is the area in square feet?", "ವಿಸ್ತೀರ್ಣ ಎಷ್ಟು ಚದರ ಅಡಿ?"),
-    "observations": ("", "What stood out during the visit?", "ಭೇಟಿಯಲ್ಲಿ ಗಮನಿಸಿದ ವಿಷಯಗಳೇನು?"),
+    "property": ("Property Type / Config", "What kind of property is it?", "ಇದು ಯಾವ ರೀತಿಯ ಆಸ್ತಿ?", "यह किस प्रकार की संपत्ति है?"),
+    "location": ("Location", "Where is the property?", "ಆಸ್ತಿ ಎಲ್ಲಿದೆ?", "संपत्ति कहाँ है?"),
+    "price": ("Asking Price", "What is the asking price or rent?", "ಬೆಲೆ ಅಥವಾ ಬಾಡಿಗೆ ಎಷ್ಟು?", "कीमत या किराया कितना है?"),
+    "legal": ("RERA / Title", "Which documents were verified?", "ಯಾವ ದಾಖಲೆಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗಿದೆ?", "किन दस्तावेज़ों की जाँच हुई है?"),
+    "availability": ("Possession", "When is it available?", "ಯಾವಾಗ ಲಭ್ಯವಾಗುತ್ತದೆ?", "यह कब उपलब्ध होगी?"),
+    "costs": ("Possession & Hidden Charges", "What other costs apply?", "ಹೆಚ್ಚುವರಿ ವೆಚ್ಚಗಳು ಯಾವುವು?", "अन्य खर्च क्या हैं?"),
+    "area": ("", "What is the area in square feet?", "ವಿಸ್ತೀರ್ಣ ಎಷ್ಟು ಚದರ ಅಡಿ?", "क्षेत्रफल कितने वर्ग फुट है?"),
+    "observations": ("", "What stood out during the visit?", "ಭೇಟಿಯಲ್ಲಿ ಗಮನಿಸಿದ ವಿಷಯಗಳೇನು?", "दौरे में क्या खास लगा?"),
 }
 
 
