@@ -1,8 +1,7 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   Calendar,
   Check,
-  Eye,
   FileText,
   HelpCircle,
   Keyboard,
@@ -55,8 +54,7 @@ export function MissingDetailCard({
   onClearAnswer,
 }: MissingDetailCardProps) {
   const tooltipId = useId();
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const closeTimerRef = useRef<number | null>(null);
+
 
   const [whyOpen, setWhyOpen] = useState(false);
   const [editingText, setEditingText] = useState(false);
@@ -65,43 +63,6 @@ export function MissingDetailCard({
   useEffect(() => {
     setDraftText(attachedAnswer);
   }, [attachedAnswer]);
-
-  useEffect(() => {
-    if (!whyOpen) return;
-    const onDocPointer = (e: MouseEvent) => {
-      if (cardRef.current && !cardRef.current.contains(e.target as Node)) {
-        setWhyOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setWhyOpen(false);
-    };
-    document.addEventListener("mousedown", onDocPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDocPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [whyOpen]);
-
-  useEffect(() => {
-    return () => {
-      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
-    };
-  }, []);
-
-  const openWhy = () => {
-    if (closeTimerRef.current !== null) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-    setWhyOpen(true);
-  };
-
-  const scheduleCloseWhy = () => {
-    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
-    closeTimerRef.current = window.setTimeout(() => setWhyOpen(false), 140);
-  };
 
   const Icon = getFieldIcon(gap.field);
   const hasAnswer = Boolean(attachedAnswer.trim());
@@ -119,7 +80,7 @@ export function MissingDetailCard({
 
   return (
     <article
-      ref={cardRef}
+      onKeyDown={event => { if (event.key === "Escape") setWhyOpen(false); }}
       className={`panel relative flex flex-col justify-between p-4 transition-colors ${
         hasAnswer
           ? "border-[var(--status-success)] bg-[var(--bg-elevated)]"
@@ -129,14 +90,14 @@ export function MissingDetailCard({
       }`}
     >
       <div>
-        {/* Card Header: Icon + Field Title + Priority + Eye Toggletip */}
+        {/* Question and context */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]">
               <Icon className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                 {gap.field}
               </h3>
               <div className="flex items-center gap-1.5">
@@ -158,46 +119,27 @@ export function MissingDetailCard({
           </div>
 
           {gap.why_it_matters && (
-            <div
-              className="relative shrink-0"
-              onMouseEnter={openWhy}
-              onMouseLeave={scheduleCloseWhy}
-            >
               <button
                 type="button"
                 aria-label={`Why ${gap.field} is needed`}
                 aria-expanded={whyOpen}
-                aria-describedby={whyOpen ? tooltipId : undefined}
-                onFocus={openWhy}
-                onBlur={scheduleCloseWhy}
+                aria-controls={tooltipId}
                 onClick={() => setWhyOpen((prev) => !prev)}
-                className="tactile-press inline-flex h-7 w-7 items-center justify-center rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                className="tactile-press inline-flex min-h-11 shrink-0 items-center justify-center px-2 text-xs rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
               >
-                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                Why?
               </button>
 
-              {whyOpen && (
-                <div
-                  id={tooltipId}
-                  role="tooltip"
-                  onMouseEnter={openWhy}
-                  onMouseLeave={scheduleCloseWhy}
-                  className="popover-card step-enter absolute right-0 top-9 z-30 w-64 p-3 text-left"
-                >
-                  <p className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
-                    Why this helps
-                  </p>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-primary)]">
-                    {gap.why_it_matters}
-                  </p>
-                </div>
-              )}
-            </div>
           )}
         </div>
 
         {/* Concise Question */}
         <p className="mt-3 text-sm leading-snug text-[var(--text-primary)]">{gap.question}</p>
+        {gap.why_it_matters && (
+          <p id={tooltipId} hidden={!whyOpen} className="mt-3 bg-surface p-3 text-sm leading-relaxed">
+            {gap.why_it_matters}
+          </p>
+        )}
       </div>
 
       {/* Attached Answer Preview OR Inline Typing OR Record/Type Actions */}

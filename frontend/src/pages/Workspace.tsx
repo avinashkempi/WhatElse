@@ -13,10 +13,14 @@ import {
   Paperclip,
   Pencil,
   Plus,
-  Sparkles,
+  BriefcaseBusiness,
+  House,
+  Lightbulb,
+  ArrowUpRight,
   Square,
   Sun,
   Trash2,
+  X,
   Volume2,
 } from "lucide-react";
 import {
@@ -39,6 +43,7 @@ import {
   synthesizeSpeech,
   updateSession,
 } from "../api/client";
+import { StudioMark, Waveform } from "../components/StudioMark";
 import { AgentTracePanel } from "../components/AgentTracePanel";
 import { ConsolidatedReviewBar } from "../components/ConsolidatedReviewBar";
 import { FollowUpDraftCards } from "../components/FollowUpDraftCards";
@@ -76,7 +81,8 @@ export function Workspace() {
 
   const [useCases, setUseCases] = useState<UseCaseMeta[]>([]);
   const [recentSessions, setRecentSessions] = useState<SessionRecord[]>([]);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const historyDialog = useRef<HTMLDialogElement>(null);
+  const [historyError, setHistoryError] = useState("");
 
   const [quickInput, setQuickInput] = useState("");
   const [activeSession, setActiveSession] = useState<SessionRecord | null>(null);
@@ -166,6 +172,7 @@ export function Workspace() {
         setInterruptData(null);
         setIsStreaming(false);
         clearStagedInputs();
+        setActiveTab("followups");
         setLiveStatus("Your brief is ready.");
         void listSessions().then(setRecentSessions).catch(() => {});
       },
@@ -200,6 +207,8 @@ export function Workspace() {
       try {
         const created = await createSession(cleaned, overrideUseCase);
         setActiveSession(created);
+        setQuickInput("");
+        window.scrollTo(0, 0);
         setDraftTranscript(created.transcript);
 
         const params = new URLSearchParams();
@@ -219,6 +228,21 @@ export function Workspace() {
     },
     [attachStreamHandlers, clearStagedInputs]
   );
+
+  const retryAnalysis = async () => {
+    if (!activeSession || isStreaming) return;
+    setErrorBanner(null);
+    setIsStreaming(true);
+    setAgentSteps([]);
+    try {
+      await streamAgentEndpoint(
+        `/api/sessions/${activeSession.id}/stream`, undefined, attachStreamHandlers()
+      );
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Unable to analyze note.");
+      setIsStreaming(false);
+    }
+  };
 
   const handleHeroMicToggle = async () => {
     if (voice.isRecording && recordingTarget?.kind === "hero") {
@@ -252,7 +276,6 @@ export function Workspace() {
     e.preventDefault();
     if (!quickInput.trim() || isStreaming) return;
     const text = quickInput;
-    setQuickInput("");
     await runTranscriptPipeline(text);
   };
 
@@ -338,7 +361,6 @@ export function Workspace() {
           },
           attachStreamHandlers()
         );
-        setActiveTab("overview");
       }
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Failed to update brief");
@@ -434,8 +456,9 @@ export function Workspace() {
     clearStagedInputs();
     setTranscriptExpanded(false);
     setEditingTranscript(false);
-    setActiveTab(Object.keys(sess.review_states ?? {}).length ? "followups" : "overview");
-    setHistoryOpen(false);
+    setActiveTab("followups");
+    historyDialog.current?.close();
+    window.scrollTo(0, 0);
   };
 
   const handleDeleteSession = async (id: string) => {
@@ -445,7 +468,7 @@ export function Workspace() {
       setRecentSessions((prev) => prev.filter((s) => s.id !== id));
       if (activeSession?.id === id) setActiveSession(null);
     } catch {
-      setErrorBanner("Unable to delete this brief. Try again.");
+      setHistoryError("Unable to delete this brief. Try again.");
     }
   };
 
@@ -492,15 +515,16 @@ export function Workspace() {
       </div>
 
       {/* Compact Top Navigation */}
-      <header className="border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+      <header className="app-bar border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
+              disabled={isStreaming || voice.isRecording || voice.isTranscribing}
               onClick={handleResetSession}
               className="font-editorial text-2xl tracking-tight"
             >
-              WhatElse
+              <StudioMark />
             </button>
             <span className="hidden items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)] sm:inline-flex">
               <span
@@ -516,27 +540,27 @@ export function Workspace() {
             {activeSession && (
               <button
                 type="button"
+                aria-label="New brief"
+                disabled={isStreaming || voice.isRecording || voice.isTranscribing}
                 onClick={handleResetSession}
                 className="tactile-press inline-flex items-center gap-1 rounded-sm border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>New Brief</span>
+                <span className="new-brief-label">New brief</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => {
-                if (!historyOpen) void listSessions().then(setRecentSessions).catch(() => setErrorBanner("Unable to refresh history."));
-                setHistoryOpen((v) => !v);
+                setHistoryError("");
+                historyDialog.current?.showModal();
+                void listSessions().then(setRecentSessions).catch(() => setHistoryError("Unable to refresh history."));
               }}
-              aria-expanded={historyOpen}
+              aria-label="History" aria-haspopup="dialog" disabled={isStreaming || voice.isRecording || voice.isTranscribing}
               className="tactile-press inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)]"
             >
               <History className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>History</span>
-              {recentSessions.length > 0 && (
-                <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" aria-hidden="true" />
-              )}
+              <span className="hidden sm:inline">History</span>
             </button>
             <button
               type="button"
@@ -562,20 +586,19 @@ export function Workspace() {
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         {/* Saved Sessions Drawer */}
-        {historyOpen && (
-          <section className="panel mb-6 p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="font-mono text-[11px] uppercase tracking-widest text-[var(--text-muted)]">
-                Saved Briefs
-              </h2>
-              <button
-                type="button"
-                onClick={() => setHistoryOpen(false)}
-                className="font-mono text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              >
-                Close
+        <dialog ref={historyDialog} className="history-drawer" aria-labelledby="history-title"
+          onClick={event => {
+            if (event.target === event.currentTarget && event.clientX < event.currentTarget.getBoundingClientRect().left) {
+              event.currentTarget.close();
+            }
+          }}>
+            <header>
+              <h2 className="font-editorial" id="history-title">Saved briefs</h2>
+              <button type="button" aria-label="Close history" onClick={() => historyDialog.current?.close()}>
+                <X size={20} />
               </button>
-            </div>
+            </header>
+            {historyError && <p role="alert">{historyError}</p>}
             {recentSessions.length === 0 ? (
               <p className="text-sm text-[var(--text-muted)]">No saved briefs yet.</p>
             ) : (
@@ -593,13 +616,16 @@ export function Workspace() {
                       >
                         <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                           <span>{ucTitle}</span>
-                          {decisions.map(([format, state]) => (
-                            <span key={format}>{formatLabels[format as ReviewFormat]} · {stateLabels[state]}</span>
-                          ))}
+                          {sess.updated_at && <time dateTime={sess.updated_at}>{new Date(sess.updated_at).toLocaleDateString()}</time>}
                         </div>
                         <p className="mt-0.5 truncate text-sm text-[var(--text-primary)]">
                           {sess.transcript}
                         </p>
+                        {decisions.length > 0 && <div className="history-decisions">
+                          {decisions.map(([format, state]) => (
+                            <span key={format} data-state={state}>{formatLabels[format as ReviewFormat]} · {stateLabels[state]}</span>
+                          ))}
+                        </div>}
                       </button>
                       <button
                         type="button"
@@ -614,8 +640,7 @@ export function Workspace() {
                 })}
               </ul>
             )}
-          </section>
-        )}
+        </dialog>
 
         {/* Error Alert */}
         {combinedError && (
@@ -639,16 +664,13 @@ export function Workspace() {
 
         {/* Hero Voice Intake */}
         {!activeSession ? (
-          <section className="panel studio-grid mx-auto max-w-3xl p-8 sm:p-12">
-            <div className="mx-auto flex max-w-xl flex-col items-center text-center">
-              <p className="font-mono text-[11px] uppercase tracking-widest text-[var(--text-muted)]">
-                Voice-first brief studio
-              </p>
-              <h1 className="font-editorial mt-2 text-4xl tracking-tight sm:text-5xl">
-                Speak freely. Spot what&apos;s missing.
-              </h1>
-
-              <div className="relative mt-8 flex items-center justify-center">
+          <section className="intake step-enter">
+            <h1 className="font-editorial">Speak freely. <em>Spot what’s missing.</em></h1>
+            <p className="intake-intro">Turn a voice note into a clear brief, catch open questions and get client approval.</p>
+            <div className="panel recorder">
+              <div className="studio-grid capture">
+                <div className="mic-stage">
+                  <Waveform recording={isHeroRecording} />
                 {isHeroRecording && (
                   <span
                     aria-hidden="true"
@@ -660,7 +682,7 @@ export function Workspace() {
                   onClick={handleHeroMicToggle}
                   disabled={voice.isTranscribing || isStreaming}
                   aria-label={isHeroRecording ? "Stop recording" : "Tap to speak"}
-                  className={`tactile-press relative flex h-24 w-24 items-center justify-center rounded-full border transition-colors ${
+                  className={`record-button tactile-press relative flex h-24 w-24 items-center justify-center rounded-full border transition-colors ${
                     isHeroRecording
                       ? "border-[var(--status-danger)] bg-[var(--status-danger)] text-white"
                       : "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
@@ -674,7 +696,7 @@ export function Workspace() {
                 </button>
               </div>
 
-              <div className="mt-4 flex min-h-6 items-center gap-2 font-mono text-xs text-[var(--text-muted)]">
+              <div className="capture-label" role="status">
                 {isHeroRecording ? (
                   <>
                     <span className="flex h-4 items-end gap-0.5" aria-hidden="true">
@@ -691,14 +713,12 @@ export function Workspace() {
                 ) : isHeroTranscribing ? (
                   <span>Listening and transcribing...</span>
                 ) : (
-                  <span>Tap mic to speak — structures your note and flags missing details</span>
+                  <span>Tap to record</span>
                 )}
               </div>
 
-              <form
-                onSubmit={handleQuickSubmit}
-                className="mt-6 flex w-full items-center gap-2 rounded-sm border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1.5"
-              >
+              </div>
+              <form onSubmit={handleQuickSubmit} className="composer">
                 <label htmlFor="quick-note-input" className="visually-hidden">
                   Or type or paste a spoken note
                 </label>
@@ -707,7 +727,7 @@ export function Workspace() {
                   type="text"
                   value={quickInput}
                   onChange={(e) => setQuickInput(e.target.value)}
-                  placeholder="Or type / paste a brief, site visit note, or idea..."
+                  placeholder="Or type or paste a note…"
                   disabled={isStreaming || voice.isRecording}
                   className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                 />
@@ -721,16 +741,16 @@ export function Workspace() {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={isStreaming || voice.isTranscribing}
+                  disabled={isStreaming || voice.isTranscribing || voice.isRecording}
                   aria-label="Upload audio clip"
                   className="tactile-press inline-flex items-center gap-1 rounded-sm border border-[var(--border-subtle)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                 >
                   <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Audio</span>
+                  <span>Upload audio</span>
                 </button>
                 <button
                   type="submit"
-                  disabled={!quickInput.trim() || isStreaming}
+                  disabled={!quickInput.trim() || isStreaming || voice.isRecording || voice.isTranscribing}
                   aria-label="Analyze text note"
                   className="tactile-press inline-flex items-center gap-1 rounded-sm bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
                 >
@@ -738,225 +758,52 @@ export function Workspace() {
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </form>
-
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-                <span className="font-mono text-[11px] uppercase tracking-widest text-[var(--text-muted)]">
-                  Try Sample:
-                </span>
-                <button
-                  type="button"
-                  disabled={isStreaming || voice.isRecording}
-                  onClick={() =>
-                    runTranscriptPipeline(DEMO_SAMPLES.freelancer, undefined, {
-                      bypassCache: demoLiveMode,
-                    })
-                  }
-                  className="tactile-press inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-50"
-                >
-                  <Sparkles className="h-3 w-3" aria-hidden="true" />
-                  <span>Freelancer Brief</span>
+            </div>
+            <div className="example-heading">
+              <h2>Try an example</h2>
+              <button type="button" role="switch" aria-checked={demoLiveMode} disabled={isStreaming}
+                onClick={() => setDemoLiveMode(prev => !prev)}
+                title="Live mode processes examples again instead of using saved results">
+                Live mode <span aria-hidden="true" />
+              </button>
+            </div>
+            <div className="examples">
+              {([
+                ["freelancer", BriefcaseBusiness, "Freelancer Brief", "Shopify redesign"],
+                ["real_estate", House, "Real Estate Visit", "Whitefield apartment"],
+                ["generic", Lightbulb, "Generic Idea", "Weekend meetup"],
+              ] as const).map(([id, Icon, title, example]) => (
+                <button type="button" key={id} className="example tactile-press"
+                  disabled={isStreaming || voice.isRecording || voice.isTranscribing}
+                  onClick={() => runTranscriptPipeline(DEMO_SAMPLES[id], undefined, { bypassCache: demoLiveMode })}>
+                  <Icon size={23} strokeWidth={1.55} aria-hidden="true" />
+                  <span><strong>{example}</strong><small>{title}</small></span>
+                  <ArrowUpRight size={17} aria-hidden="true" />
                 </button>
-                <button
-                  type="button"
-                  disabled={isStreaming || voice.isRecording}
-                  onClick={() =>
-                    runTranscriptPipeline(DEMO_SAMPLES.real_estate, undefined, {
-                      bypassCache: demoLiveMode,
-                    })
-                  }
-                  className="tactile-press inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-50"
-                >
-                  <Sparkles className="h-3 w-3" aria-hidden="true" />
-                  <span>Real Estate Visit</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isStreaming || voice.isRecording}
-                  onClick={() =>
-                    runTranscriptPipeline(DEMO_SAMPLES.generic, undefined, {
-                      bypassCache: demoLiveMode,
-                    })
-                  }
-                  className="tactile-press inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-50"
-                >
-                  <Sparkles className="h-3 w-3" aria-hidden="true" />
-                  <span>Generic Idea</span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={!demoLiveMode}
-                  disabled={isStreaming}
-                  onClick={() => setDemoLiveMode((prev) => !prev)}
-                  title={
-                    demoLiveMode
-                      ? "Samples run live against LLM providers"
-                      : "Samples replay cached results (0 LLM tokens)"
-                  }
-                  className="tactile-press inline-flex items-center gap-1 rounded-sm border border-dashed border-[var(--border-subtle)] px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-50"
-                >
-                  <span>{demoLiveMode ? "Live LLM" : "Cached (0 tok)"}</span>
-                </button>
-              </div>
+              ))}
             </div>
           </section>
         ) : (
-          /* Two-Column Studio Workspace */
-          <div className="grid gap-6 lg:grid-cols-12">
-            {/* Left Column: Minimalist Card Workspace */}
-            <div className="space-y-4 lg:col-span-7">
-              <h1 className="visually-hidden">WhatElse Analysis Workspace</h1>
-
-              {/* Compact Context & Readiness Bar */}
-              <div className="panel flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <ReadinessRing score={activeSession.completeness_score} size={34} strokeWidth={3} />
-                  <div className="flex items-center gap-2">
-                    <label
-                      htmlFor="switch-use-case"
-                      className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]"
-                    >
-                      Focus
-                    </label>
-                    <select
-                      id="switch-use-case"
-                      value={activeUseCaseId}
-                      disabled={isStreaming}
-                      onChange={(e) => handleSwitchUseCase(e.target.value)}
-                      className="rounded-sm border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 py-1 font-sans text-xs font-medium text-[var(--text-primary)]"
-                    >
-                      {(useCases.length > 0
-                        ? useCases
-                        : [
-                            { id: "freelancer", title: "Freelancer Brief" },
-                            { id: "real_estate", title: "Real Estate Site Visit" },
-                            { id: "generic", title: "Universal Gap Finder" },
-                          ]
-                      ).map((uc) => (
-                        <option key={uc.id} value={uc.id}>
-                          {uc.title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {typeof output._cache_hit === "string" && output._cache_hit && (
-                    <span
-                      title="Served from cache with 0 LLM tokens"
-                      className="rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]"
-                    >
-                      {output._cache_hit === "demo" ? "Cached Demo" : "Cached"}
-                    </span>
-                  )}
-                  {typeof output.summary === "string" && output.summary && (
-                    <button
-                      type="button"
-                      onClick={() => handleSpeakOutput(String(output.summary))}
-                      disabled={isSpeakingTTS}
-                      className="tactile-press inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-40"
-                    >
-                      <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{isSpeakingTTS ? "Playing..." : "Listen"}</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Compact Collapsible Note Strip */}
-              <div className="panel panel-muted px-4 py-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setTranscriptExpanded((v) => !v)}
-                    aria-expanded={transcriptExpanded}
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                  >
-                    <span className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
-                      Your Note
-                    </span>
-                    {!transcriptExpanded && !editingTranscript && (
-                      <span className="truncate text-xs text-[var(--text-primary)]">
-                        {activeSession.transcript}
-                      </span>
-                    )}
-                    {transcriptExpanded ? (
-                      <ChevronUp className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-                    ) : (
-                      <ChevronDown className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-                    )}
-                  </button>
-
-                  {!editingTranscript ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTranscriptExpanded(true);
-                        setEditingTranscript(true);
-                      }}
-                      className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    >
-                      <Pencil className="h-3 w-3" aria-hidden="true" />
-                      <span>Edit</span>
-                    </button>
-                  ) : (
-                    <div className="flex shrink-0 items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDraftTranscript(activeSession.transcript);
-                          setEditingTranscript(false);
-                        }}
-                        className="font-mono text-[11px] text-[var(--text-muted)]"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleSaveTranscriptEdit}
-                        className="rounded-sm bg-[var(--accent)] px-2 py-0.5 font-mono text-[11px] text-[var(--accent-fg)]"
-                      >
-                        Save
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {(transcriptExpanded || editingTranscript) && (
-                  <div className="mt-2.5 border-t border-[var(--border-subtle)] pt-2.5">
-                    {editingTranscript ? (
-                      <textarea
-                        value={draftTranscript}
-                        onChange={(e) => setDraftTranscript(e.target.value)}
-                        rows={3}
-                        className="w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 text-sm text-[var(--text-primary)]"
-                      />
-                    ) : (
-                      <p className="text-sm leading-relaxed text-[var(--text-primary)]">
-                        {activeSession.transcript}
-                      </p>
-                    )}
-
-                    {followUps.length > 0 && (
-                      <div className="mt-2.5 space-y-1 border-t border-[var(--border-subtle)] pt-2">
-                        <span className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
-                          Added updates
-                        </span>
-                        <ul className="space-y-1 text-xs text-[var(--text-muted)]">
-                          {followUps.map((f, i) => (
-                            <li key={`${f}-${i}`} className="whitespace-pre-line">
-                              + {f}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
+          <div className="studio-layout step-enter">
+            <div className="studio-heading">
+              <p className="eyebrow">{isStreaming ? "Working on your note" : interruptData ? "Quick check-in" : "Your workspace"}</p>
+              <h1 className="font-editorial">{activeUseCaseId === "freelancer" ? "Project brief" :
+                activeUseCaseId === "real_estate" ? "Property visit" : "Idea brief"}</h1>
+            </div>
+            <div className="studio-document">
+              {isStreaming && <div className="panel p-6" role="status">
+                <h2 className="font-editorial text-3xl">{agentSteps.at(-1)?.title || "Preparing your brief…"}</h2>
+                <p className="mt-3 text-sm text-ink-muted">{activeSession.transcript}</p>
+              </div>}
+              {!isStreaming && !interruptData && (activeSession.status !== "completed" || !Object.keys(output).length) && (
+                <section className="panel grid gap-4 p-6">
+                  <h2 className="font-editorial text-3xl">Your note is saved</h2>
+                  <p>{activeSession.transcript}</p>
+                  <button className="review-button primary" onClick={() => void retryAnalysis()}>Analyze note</button>
+                </section>
+              )}
               {/* Interrupt Clarification Flow (Unified Per-Gap Cards + Consolidated Review) */}
-              {interruptData && (
+              {!isStreaming && interruptData && (
                 <section className="space-y-4">
                   <div className="panel border-[var(--status-warning)] p-5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -979,8 +826,7 @@ export function Workspace() {
                       </button>
                     </div>
                     <p className="mt-1.5 text-xs text-[var(--text-muted)]">
-                      Answer whichever cards you know — tap the eye icon to see why a detail
-                      matters — then click Review &amp; Update once.
+                      Answer what you know, then select Review &amp; Update. Choose Why? for context.
                     </p>
                   </div>
 
@@ -1050,22 +896,22 @@ export function Workspace() {
               )}
 
               {/* Completed Output with 3 Focused Tabs */}
-              {activeSession.status === "completed" && Object.keys(output).length > 0 && (
+              {!isStreaming && activeSession.status === "completed" && Object.keys(output).length > 0 && (
                 <div className="panel">
                   <div
                     role="tablist"
                     aria-label="Brief sections"
-                    className="flex border-b border-[var(--border-subtle)] px-4"
+                    className="brief-tabs"
                   >
                     {(
                       [
+                        { id: "followups", label: "Drafts & approvals" },
                         { id: "overview", label: "Overview" },
                         {
                           id: "gaps",
-                          label: "Missing Details",
+                          label: "Open questions",
                           hasDot: gapsList.length > 0,
                         },
-                        { id: "followups", label: "Drafts & approvals" },
                       ] as const
                     ).map((tab, tIdx, allTabs) => {
                       const selected = activeTab === tab.id;
@@ -1077,14 +923,14 @@ export function Workspace() {
                           id={`tab-${tab.id}`}
                           aria-selected={selected}
                           onClick={() => setActiveTab(tab.id)}
+                          tabIndex={selected ? 0 : -1}
                           onKeyDown={(e) => {
-                            if (e.key === "ArrowRight") {
-                              setActiveTab(allTabs[(tIdx + 1) % allTabs.length].id);
-                            } else if (e.key === "ArrowLeft") {
-                              setActiveTab(
-                                allTabs[(tIdx - 1 + allTabs.length) % allTabs.length].id
-                              );
-                            }
+                            const delta = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+                            if (!delta) return;
+                            e.preventDefault();
+                            const next = allTabs[(tIdx + delta + allTabs.length) % allTabs.length].id;
+                            setActiveTab(next);
+                            document.getElementById("tab-" + next)?.focus();
                           }}
                           className={`relative inline-flex items-center gap-2 px-3 py-3 font-mono text-xs transition-colors ${
                             selected
@@ -1267,8 +1113,7 @@ export function Workspace() {
                           <div>
                             <h2 className="font-editorial text-2xl">Missing Details</h2>
                             <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                              Record or type answers across any cards, hover the eye icon to see why
-                              each matters, then update once.
+                              Record or type your answers and update the brief in one go.
                             </p>
                           </div>
                         </div>
@@ -1345,7 +1190,7 @@ export function Workspace() {
                     role="tabpanel"
                     aria-labelledby="tab-followups"
                     hidden={activeTab !== "followups"}
-                    className="p-5"
+                    className="draft-panel"
                   >
                     <FollowUpDraftCards
                       key={activeSession.id}
@@ -1358,14 +1203,174 @@ export function Workspace() {
               )}
             </div>
 
-            {/* Right Column: Non-Technical Public Progress Journey */}
-            <div className="lg:col-span-5">
-              <AgentTracePanel
-                steps={agentSteps}
-                isStreaming={isStreaming}
-                isAwaitingInput={Boolean(interruptData)}
-              />
-            </div>
+            <aside className="context-rail">
+              {!isStreaming && !interruptData && activeSession.status === "completed" && Object.keys(output).length > 0 && <section className="coverage">
+                <div className="flex items-center gap-3">
+                  <ReadinessRing score={activeSession.completeness_score} size={44} />
+                  <div><h2>Brief coverage</h2><p>{activeSession.completeness_score}% complete</p></div>
+                </div>
+                {gapsList.length > 0 && activeTab !== "gaps" && <>
+                  <p className="eyebrow">Open question</p>
+                  <p>{(gapsList.find(g => g.severity === "critical") ?? gapsList[0]).question}</p>
+                  <button className="text-link" onClick={() => {
+                    setActiveTab("gaps");
+                    const tab = document.getElementById("tab-gaps");
+                    tab?.focus();
+                    tab?.scrollIntoView({ block: "start" });
+                  }}>Review {gapsList.length} {gapsList.length === 1 ? "detail" : "details"} <ArrowRight size={15} /></button>
+                </>}
+              </section>}
+              {/* Brief settings */}
+              <div className="brief-context">
+                <div className="flex flex-wrap items-center gap-2.5">
+
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="switch-use-case"
+                      className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]"
+                    >
+                      Focus
+                    </label>
+                    <select
+                      id="switch-use-case"
+                      value={activeUseCaseId}
+                      disabled={isStreaming}
+                      onChange={(e) => handleSwitchUseCase(e.target.value)}
+                      className="rounded-sm border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 py-1 font-sans text-xs font-medium text-[var(--text-primary)]"
+                    >
+                      {(useCases.length > 0
+                        ? useCases
+                        : [
+                            { id: "freelancer", title: "Freelancer Brief" },
+                            { id: "real_estate", title: "Real Estate Site Visit" },
+                            { id: "generic", title: "Universal Gap Finder" },
+                          ]
+                      ).map((uc) => (
+                        <option key={uc.id} value={uc.id}>
+                          {uc.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {typeof output._cache_hit === "string" && output._cache_hit && (
+                    <span
+                      title="Served from cache with 0 LLM tokens"
+                      className="rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]"
+                    >
+                      {output._cache_hit === "demo" ? "Cached Demo" : "Cached"}
+                    </span>
+                  )}
+                  {activeTab === "overview" && typeof output.summary === "string" && output.summary && (
+                    <button
+                      type="button"
+                      onClick={() => handleSpeakOutput(String(output.summary))}
+                      disabled={isSpeakingTTS}
+                      className="tactile-press inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-40"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{isSpeakingTTS ? "Playing..." : "Listen to summary"}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Compact Collapsible Note Strip */}
+              <div className="note-block">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTranscriptExpanded((v) => !v)}
+                    aria-expanded={transcriptExpanded}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  >
+                    <span className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
+                      Your Note
+                    </span>
+
+                    {transcriptExpanded ? (
+                      <ChevronUp className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                    ) : (
+                      <ChevronDown className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                    )}
+                  </button>
+
+                  {!editingTranscript ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTranscriptExpanded(true);
+                        setEditingTranscript(true);
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      <Pencil className="h-3 w-3" aria-hidden="true" />
+                      <span>Edit</span>
+                    </button>
+                  ) : (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftTranscript(activeSession.transcript);
+                          setEditingTranscript(false);
+                        }}
+                        className="font-mono text-[11px] text-[var(--text-muted)]"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveTranscriptEdit}
+                        className="rounded-sm bg-[var(--accent)] px-2 py-0.5 font-mono text-[11px] text-[var(--accent-fg)]"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {(transcriptExpanded || editingTranscript) && (
+                  <div className="mt-2.5 border-t border-[var(--border-subtle)] pt-2.5">
+                    {editingTranscript ? (
+                      <textarea
+                        value={draftTranscript}
+                        onChange={(e) => setDraftTranscript(e.target.value)}
+                        rows={3}
+                        className="w-full rounded-sm border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 text-sm text-[var(--text-primary)]"
+                      />
+                    ) : (
+                      <p className="text-sm leading-relaxed text-[var(--text-primary)]">
+                        {activeSession.transcript}
+                      </p>
+                    )}
+
+                    {followUps.length > 0 && (
+                      <div className="mt-2.5 space-y-1 border-t border-[var(--border-subtle)] pt-2">
+                        <span className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
+                          Added updates
+                        </span>
+                        <ul className="space-y-1 text-xs text-[var(--text-muted)]">
+                          {followUps.map((f, i) => (
+                            <li key={`${f}-${i}`} className="whitespace-pre-line">
+                              + {f}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+
+              <details className="trace" key={isStreaming ? "live" : "done"} open={isStreaming}>
+                <summary>Analysis steps <ChevronDown size={16} /></summary>
+                <AgentTracePanel steps={agentSteps} isStreaming={isStreaming} isAwaitingInput={Boolean(interruptData)} />
+              </details>
+            </aside>
           </div>
         )}
       </main>

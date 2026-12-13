@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { StudioMark } from "../components/StudioMark";
 import { formatLabels, guestReview, Revision } from "../api/client";
 import { button, content, editor, primary, ReviewReceipt } from "../components/ReviewReceipt";
 
@@ -30,25 +31,25 @@ export function Review({ token }: { token: string }) {
   }, [token]);
 
   return (
-    <main className="mx-auto grid max-w-2xl gap-5 px-4 py-10">
-      <p className="font-editorial text-2xl">WhatElse · Client review</p>
+    <main className="guest">
+      <header><StudioMark /><p className="eyebrow">Client review</p></header>
       {error && <p role="alert">{error}</p>}
       {!item && (busy ? <p>Loading review…</p> :
         <button className={button} onClick={() => void submit()}>Retry</button>)}
-      {item && <article className="panel grid gap-5 p-5">
-        <h1 className="font-editorial text-3xl">{formatLabels[item.format]}</h1>
+      {item && <article className="panel guest-sheet step-enter">
+        <h1 className="font-editorial">{formatLabels[item.format]}</h1>
         <ReviewReceipt item={item} />
         <p className={content}>{item.body}</p>
-        {item.state === "pending" && <fieldset disabled={busy} className="grid gap-3">
-          <p className="text-sm">Your decision applies only to the text above. The first response is recorded for this version.</p>
+        {item.state === "pending" && <fieldset disabled={busy} className="guest-actions">
+          <p className="text-sm">Review the text above carefully. This version accepts one decision.</p>
           {changing ? <>
             <label>What should change?
-              <textarea className={editor} rows={4} maxLength={3000} value={note}
+              <textarea autoFocus className={editor} rows={4} maxLength={3000} value={note}
                 onChange={e => setNote(e.target.value)} />
             </label>
             <button className={primary} disabled={!note.trim()} onClick={() => void submit("changes")}>Submit feedback</button>
             <button className={button} onClick={() => setChanging(false)}>Cancel</button>
-          </> : <div className="flex flex-wrap gap-3">
+          </> : <div className="flex flex-wrap justify-end gap-3">
             <button className={button} onClick={() => setChanging(true)}>Request changes</button>
             <button className={primary} onClick={() => void submit("approved")}>Approve v{item.version}</button>
           </div>}

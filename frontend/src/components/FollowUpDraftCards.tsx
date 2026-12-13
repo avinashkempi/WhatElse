@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, Mail, MessageCircle, Volume2 } from "lucide-react";
+import { FileText, Mail, MessageCircle, Volume2, ArrowUpRight, Link2, Download, Pencil } from "lucide-react";
 import { formatLabels, ReviewAction, ReviewFormat, reviews, Revision, SessionRecord } from "../api/client";
 import { CopyButton } from "./CopyButton";
-import { button, content, editor, primary, ReviewReceipt } from "./ReviewReceipt";
+import { button, content, editor, primary, ReviewBadge, ReviewReceipt } from "./ReviewReceipt";
 
 interface Props {
   session: SessionRecord;
@@ -28,8 +28,8 @@ function generatedDrafts(session: SessionRecord): Partial<Record<ReviewFormat, s
 
 function ExportFinal({ item }: { item: Revision }) {
   if (item.state !== "finalized") return null;
-  return <a className={button} download={`${item.format}-v${item.version}.txt`}
-    href={`data:text/plain;charset=utf-8,${encodeURIComponent(item.body)}`}>Export final text</a>;
+  return <a className={primary} download={`${item.format}-v${item.version}.txt`}
+    href={`data:text/plain;charset=utf-8,${encodeURIComponent(item.body)}`}><Download size={16} />Export final text</a>;
 }
 
 function DraftCard({ format, generated, history, busy, update, onSpeak, isSpeakingTTS }: {
@@ -49,7 +49,7 @@ function DraftCard({ format, generated, history, busy, update, onSpeak, isSpeaki
   const stale = edit && edit.base !== base;
   const setDraft = (value?: string) => setEdit(value === undefined ? undefined : { base, text: value });
   const [preview, setPreview] = useState(false);
-  const Icon = format === "email" ? Mail : format === "whatsapp" ? MessageCircle : FileText;
+
   const label = formatLabels[format];
   const url = current?.token ? location.origin + location.pathname + "#review/" + current.token : "";
   const editing = draft !== undefined;
@@ -61,12 +61,28 @@ function DraftCard({ format, generated, history, busy, update, onSpeak, isSpeaki
       body: action === "request" || action === "save" ? text : undefined })) {
       setDraft(undefined);
       setPreview(false);
+      if (action === "request") requestAnimationFrame(() => linkInput.current?.focus());
     }
   }
 
-  return <article className="panel grid min-w-0 gap-4 p-4 sm:p-5">
+  const previewFromEditor = useRef(false);
+  const previewTitle = useRef<HTMLHeadingElement>(null);
+  const linkInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (preview) previewTitle.current?.focus();
+  }, [preview]);
+  const requestButton = useRef<HTMLButtonElement>(null);
+  function closePreview() {
+    if (!previewFromEditor.current) setDraft();
+    setPreview(false);
+    requestAnimationFrame(() => requestButton.current?.focus());
+  }
+
+  return <article className="draft-sheet step-enter" onKeyDown={event => {
+    if (preview && event.key === "Escape") closePreview();
+  }}>
     <header className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="flex items-center gap-2 text-sm font-semibold"><Icon size={18} />{label}</h3>
+      <h3 ref={previewTitle} tabIndex={-1} className="font-editorial">{preview ? "Client preview" : label}</h3>
       <div className="flex items-center gap-2">
         <button className={button} disabled={isSpeakingTTS || !text} onClick={() => onSpeak(text)}>
           <Volume2 className="inline" size={14} /> Listen
@@ -74,39 +90,41 @@ function DraftCard({ format, generated, history, busy, update, onSpeak, isSpeaki
         <CopyButton text={text} label="Copy" ariaLabel={`Copy ${label}`} />
       </div>
     </header>
-    {current && <ReviewReceipt item={current} />}
+    {preview ? <p className="eyebrow">{label} · Review before sharing</p> :
+      editing || !current ? <ReviewBadge state="draft" /> : <ReviewReceipt item={current} />}
+    {editing && !preview && current?.feedback && <blockquote>{current.feedback}</blockquote>}
     {editing && !preview ? <label className="text-sm">Edit {label} · New draft
       <textarea rows={9} className={editor} value={draft} maxLength={30000}
         disabled={busy} onChange={e => setEdit({ base: edit!.base, text: e.target.value })} />
     </label> : <p className={content}>{text}</p>}
-    {preview && <p className="text-sm">Anyone with this link can review the text above for seven days and submit one decision. Your notes and other drafts stay private.</p>}
-    {url && <div className="grid min-w-0 gap-2 text-sm">
+    {preview && <p className="sharing-note">Anyone with this link can review the text above for seven days and submit one decision. Your notes and other drafts stay private.</p>}
+    {url && <div className="share-box">
       <label>Review link · Expires {new Date(current!.expires_at!).toLocaleString()}
-        <input readOnly className={editor} value={url} onFocus={e => e.target.select()} />
+        <input ref={linkInput} readOnly className={editor} value={url} onFocus={e => e.target.select()} />
       </label>
       <div className="flex flex-wrap items-center gap-2">
         <CopyButton text={url} label="Copy review link" ariaLabel={`Copy ${label} review link`} />
-        <a className={button} href={url} target="_blank" rel="noreferrer">Open client view</a>
+        <a className={button} href={url} target="_blank" rel="noreferrer">Open client view <ArrowUpRight size={15} /></a>
       </div>
     </div>}
-    <fieldset disabled={busy} className="flex flex-wrap items-center gap-2">
+    <fieldset disabled={busy} className="review-actions">
       {stale ? <>
         <p role="alert">This version changed. Copy your edits before returning to the latest version.</p>
         <button className={button} onClick={() => { setDraft(); setPreview(false); }}>Show latest</button>
       </> : preview ? <>
-        <button className={primary} onClick={() => void act("request")}>Create review link</button>
-        <button className={button} onClick={() => setPreview(false)}>Back</button>
+        <button className={primary} onClick={() => void act("request")}><Link2 size={16} />Create review link</button>
+        <button className={button} onClick={closePreview}>Back</button>
       </> : state === "pending" ?
         <button className={button} onClick={() => void act("revoke")}>Revoke link</button> :
         <>
-          {editing || unlocked ? <button className={primary} disabled={!text || text.length > 30000}
-            onClick={() => { if (!editing) setDraft(body); setPreview(true); }}>Request approval</button> :
+          {editing || unlocked ? <button ref={requestButton} className={primary} disabled={!text || text.length > 30000}
+            onClick={() => { previewFromEditor.current = editing; if (!editing) setDraft(body); setPreview(true); }}>Request approval <ArrowUpRight size={16} /></button> :
             state === "approved" && <button className={primary} onClick={() => void act("finalize")}>Finalize v{version}</button>}
           {editing ? <>
             <button className={button} disabled={!text} onClick={() => void act("save")}>Save draft</button>
             <button className={button} onClick={() => setDraft(undefined)}>Cancel</button>
           </> : <>
-            <button className={button} onClick={() => setDraft(body)}>{version ? "Create revision" : "Edit"}</button>
+            <button className={button} onClick={() => setDraft(body)}><Pencil size={15} />{version ? "Create revision" : "Edit"}</button>
             {current && <ExportFinal item={current} />}
           </>}
         </>}
@@ -126,6 +144,7 @@ function DraftCard({ format, generated, history, busy, update, onSpeak, isSpeaki
 }
 
 export function FollowUpDraftCards({ session, ...speech }: Props) {
+  const [selected, setSelected] = useState<ReviewFormat>();
   const [rows, setRows] = useState<Revision[]>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -137,6 +156,7 @@ export function FollowUpDraftCards({ session, ...speech }: Props) {
       const data = await reviews(session.id, action);
       if (sequence.current === id) {
         setRows(data);
+        setSelected(previous => previous ?? data.at(-1)?.format);
         setError("");
       }
       return true;
@@ -164,14 +184,25 @@ export function FollowUpDraftCards({ session, ...speech }: Props) {
   const generated = generatedDrafts(session);
   const formats = (Object.keys(generated) as ReviewFormat[]).filter(f =>
     generated[f] || rows?.some(r => r.format === f));
-  return <div className="grid gap-4">
+  const active = selected && formats.includes(selected) ? selected : formats[0];
+  return <div className="output-studio">
     {error && <div role="alert">{error} <button className={button} onClick={() => void refresh()}>Refresh</button></div>}
     {!rows && !error && <p>Loading drafts…</p>}
     {rows && !formats.length && <p>No drafts yet. Add details to your note to generate a draft.</p>}
+    {rows && formats.length > 1 && <div className="formats" role="group" aria-label="Output format">
+      {formats.map(format => {
+        const Icon = format === "email" ? Mail : format === "whatsapp" ? MessageCircle : FileText;
+        const latest = rows.filter(r => r.format === format).at(-1);
+        return <button key={format} aria-pressed={active === format} onClick={() => setSelected(format)}>
+          <Icon size={16} />{formatLabels[format]}
+          {latest && <span className="decision-dot" data-state={latest.state} aria-label={latest.state} />}
+        </button>;
+      })}
+    </div>}
     {rows && formats.map(format => {
       const history = rows.filter(r => r.format === format);
-      return <DraftCard key={format} format={format} generated={generated[format] ?? ""}
-        history={history} busy={busy} update={refresh} {...speech} />;
+      return <div key={format} hidden={active !== format}><DraftCard format={format} generated={generated[format] ?? ""}
+        history={history} busy={busy} update={refresh} {...speech} /></div>;
     })}
   </div>;
 }

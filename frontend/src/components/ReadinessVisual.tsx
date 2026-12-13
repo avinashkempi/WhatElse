@@ -92,7 +92,7 @@ export function ReadinessRing({
       <progress
         value={clamped}
         max={100}
-        aria-label="Brief readiness"
+        aria-label="Brief coverage"
         aria-valuetext={status.label}
         className="visually-hidden"
       />
@@ -163,7 +163,6 @@ export function ReadinessVisual({
       <div className="rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <ReadinessRing score={score} size={42} />
             <div>
               <p className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
                 Coverage Overview
