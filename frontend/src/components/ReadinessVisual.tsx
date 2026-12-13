@@ -19,6 +19,7 @@ import {
 
 interface ReadinessVisualProps {
   useCaseId: string;
+  kannada?: boolean;
   score: number;
   missingPillars: string[];
   output: Record<string, unknown>;
@@ -140,11 +141,25 @@ export function ReadinessRing({
 
 export function ReadinessVisual({
   useCaseId,
+  kannada,
   score,
   missingPillars,
   output,
 }: ReadinessVisualProps) {
-  const pillars = DOMAIN_PILLARS[useCaseId] || DOMAIN_PILLARS.generic;
+  const building = Boolean(output.construction);
+  const constructionPillars: PillarDef[] = [
+    { label: kannada ? "ಮನೆ" : "House", matchKey: "House", icon: Home },
+    { label: kannada ? "ಸ್ಥಳ" : "Location", matchKey: "Location", icon: MapPin },
+    { label: kannada ? "ವಿಸ್ತೀರ್ಣ" : "Built-up area", matchKey: "Built-up area", icon: Scale },
+    { label: kannada ? "ಬಜೆಟ್" : "Budget", matchKey: "Budget", icon: Wallet },
+    { label: kannada ? "ಸಾಮಗ್ರಿ" : "Materials", matchKey: "Materials", icon: Layers },
+    { label: kannada ? "ಕೂಲಿ" : "Labour", matchKey: "Labour", icon: Users },
+    { label: kannada ? "ಅವಧಿ" : "Timeline", matchKey: "Timeline", icon: Calendar },
+    { label: kannada ? "ಅನುಮತಿ" : "Approvals", matchKey: "Approvals", icon: ShieldCheck },
+    { label: kannada ? "ಕೆಲಸದ ವ್ಯಾಪ್ತಿ" : "Scope", matchKey: "Scope", icon: Target },
+    { label: kannada ? "ಪಾವತಿ" : "Payment", matchKey: "Payment", icon: IndianRupee },
+  ];
+  const pillars = building ? constructionPillars : DOMAIN_PILLARS[useCaseId] || DOMAIN_PILLARS.generic;
   const status = getQualitativeStatus(score);
   const lowerMissing = missingPillars.map((m) => m.toLowerCase());
 
@@ -318,7 +333,7 @@ export function ReadinessVisual({
         </div>
       )}
 
-      {useCaseId === "real_estate" && (
+      {useCaseId === "real_estate" && !building && (
         <div className="grid gap-2.5 sm:grid-cols-2">
           {[
             {

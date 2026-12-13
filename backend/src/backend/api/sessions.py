@@ -18,6 +18,7 @@ from sse_starlette.sse import EventSourceResponse
 
 from backend.agents.brief import document, localize
 from backend.agents.registry import UseCaseRegistry
+from backend.agents.use_cases.real_estate import construction
 from backend.api.ownership import workspace_key
 from backend.config import get_settings
 from backend.core.cache import DemoFixtureCache, ResponseCache, build_cache_key
@@ -541,7 +542,7 @@ async def create_session(request: Request, payload: CreateSessionRequest) -> dic
     if not payload.transcript.strip():
         raise HTTPException(422, "Transcript is empty")
     context = payload.resolve(payload.transcript)
-    context["compact"] = payload.compact and {context["conversation_language"], context["output_language"]} <= {"kn-IN","en-IN"}
+    context["compact"] = (payload.compact or construction.matches(payload.transcript)) and {context["conversation_language"], context["output_language"]} <= {"kn-IN","en-IN"}
     rec = await repo.create_session(
         owner_hash=request.state.owner,
         transcript=payload.transcript.strip(),
@@ -579,7 +580,7 @@ async def update_session(
             requested_language=context.get("requested_language", "auto"),
             output_language="auto" if context.get("match_output", True) else context["output_language"],
         ).resolve(payload.transcript)
-        context["compact"] = bool(session.language_context.get("compact")) and {context["conversation_language"], context["output_language"]} <= {"kn-IN","en-IN"}
+        context["compact"] = (bool(session.language_context.get("compact")) or construction.matches(payload.transcript)) and {context["conversation_language"], context["output_language"]} <= {"kn-IN","en-IN"}
         if payload.transcript != session.transcript:
             edits = {"thread_id": f"thread-{session.id}-{uuid4().hex[:8]}", "status":"active",
                      "completeness_score":0, "missing_gaps":[],
@@ -659,7 +660,7 @@ async def stream_session(
         cache_key = build_cache_key(
             prompt_version=settings.cache_prompt_version,
             override_use_case=override_use_case,
-            model_signature=f"{request.state.owner}|{model_sig}|{conversation}|{output}|indic-v2|{session.language_context.get('compact', False)}",
+            model_signature=f"{request.state.owner}|{model_sig}|{conversation}|{output}|indic-v3|{session.language_context.get('compact', False)}",
             transcript=session.transcript,
         )
         if not bypass:
@@ -837,7 +838,7 @@ async def present_session(request: Request, session_id: str, payload: Presentati
         output.pop(key, None)
     drafts = brief.setdefault("drafts", {}).setdefault(language, {})
     if payload.format:
-        fields = request.app.state.registry.get(session.use_case_id).brief_fields
+        fields = construction.FIELDS if "construction" in output else request.app.state.registry.get(session.use_case_id).brief_fields
         questions = [fields[g["field"]][2 if language == "kn-IN" else 1] for g in output["gaps"]]
         drafts.update(document({**output, "prioritized_questions":questions}, language, payload.format))
     output.update(drafts)

@@ -1,0 +1,182 @@
+{
+  "sample_id": "construction_kn",
+  "language": "kn-IN",
+  "use_case_id": "real_estate",
+  "transcript": "ಮೈಸೂರಿನ ವಿಜಯನಗರದಲ್ಲಿ ಎರಡು ಬೆಡ್‌ರೂಮ್ ಮನೆ ಕಟ್ಟಿಸಬೇಕು. ಒಟ್ಟು ನಿರ್ಮಾಣ ವಿಸ್ತೀರ್ಣ 1200 ಚದರ ಅಡಿ. ಬಜೆಟ್ ನಲವತ್ತು ಲಕ್ಷ ರೂಪಾಯಿ. ಸಾಮಗ್ರಿಗಳ ಒಟ್ಟು ವೆಚ್ಚ ಇಪ್ಪತ್ತೈದು ಲಕ್ಷ ರೂಪಾಯಿ. ಕೂಲಿ ಹತ್ತು ಲಕ್ಷ ರೂಪಾಯಿ. ಎಂಟು ತಿಂಗಳಲ್ಲಿ ಮನೆ ಮುಗಿಸಬೇಕು.",
+  "completeness_score": 70,
+  "missing_gaps": [
+    {
+      "field": "legal",
+      "severity": "critical",
+      "question": "ನಕ್ಷೆ ಮತ್ತು ಅನುಮತಿಗಳ ಜವಾಬ್ದಾರಿ ಯಾರದು? ಈಗಿನ ಸ್ಥಿತಿ ಏನು?",
+      "why_it_matters": "ಈ ವಿವರ ಇನ್ನೂ ಖಚಿತವಾಗಿಲ್ಲ."
+    },
+    {
+      "field": "exclusions",
+      "severity": "critical",
+      "question": "ಕೆಲಸದಲ್ಲಿ ಏನು ಸೇರಿದೆ? ಏನು ಸೇರಿಲ್ಲ?",
+      "why_it_matters": "ಈ ವಿವರ ಇನ್ನೂ ಖಚಿತವಾಗಿಲ್ಲ."
+    },
+    {
+      "field": "payment",
+      "severity": "critical",
+      "question": "ಹಂತವಾರು ಪಾವತಿ ಹೇಗೆ ಮಾಡಬೇಕು?",
+      "why_it_matters": "ಈ ವಿವರ ಇನ್ನೂ ಖಚಿತವಾಗಿಲ್ಲ."
+    }
+  ],
+  "structured_output": {
+    "_brief": {
+      "facts": {
+        "property": {
+          "value": "Build a 2-bedroom house",
+          "status": "confirmed",
+          "turn": 1,
+          "kannada": "2 ಬೆಡ್‌ರೂಮ್ ಮನೆ ಕಟ್ಟಿಸಬೇಕು"
+        },
+        "location": {
+          "value": "Vijayanagar, Mysuru",
+          "status": "confirmed",
+          "turn": 1,
+          "kannada": "ವಿಜಯನಗರ, ಮೈಸೂರು"
+        },
+        "area": {
+          "value": "Built-up area of 1200 sq ft",
+          "status": "confirmed",
+          "turn": 1,
+          "kannada": "ಒಟ್ಟು ನಿರ್ಮಾಣ ವಿಸ್ತೀರ್ಣ 1200 ಚದರ ಅಡಿ"
+        },
+        "timeline": {
+          "value": "Complete construction in 8 months",
+          "status": "confirmed",
+          "turn": 1,
+          "kannada": "8 ತಿಂಗಳಲ್ಲಿ ಮನೆ ಮುಗಿಸಬೇಕು"
+        },
+        "budget": {
+          "value": "INR 4000000",
+          "kannada": "₹4000000",
+          "turn": 1,
+          "status": "confirmed"
+        },
+        "materials": {
+          "value": "INR 2500000",
+          "kannada": "₹2500000",
+          "turn": 1,
+          "status": "confirmed"
+        },
+        "labour": {
+          "value": "INR 1000000",
+          "kannada": "₹1000000",
+          "turn": 1,
+          "status": "confirmed"
+        }
+      },
+      "version": 1,
+      "history": [
+        {
+          "property": {
+            "value": "Build a 2-bedroom house",
+            "status": "confirmed",
+            "turn": 1,
+            "kannada": "2 ಬೆಡ್‌ರೂಮ್ ಮನೆ ಕಟ್ಟಿಸಬೇಕು"
+          },
+          "location": {
+            "value": "Vijayanagar, Mysuru",
+            "status": "confirmed",
+            "turn": 1,
+            "kannada": "ವಿಜಯನಗರ, ಮೈಸೂರು"
+          },
+          "area": {
+            "value": "Built-up area of 1200 sq ft",
+            "status": "confirmed",
+            "turn": 1,
+            "kannada": "ಒಟ್ಟು ನಿರ್ಮಾಣ ವಿಸ್ತೀರ್ಣ 1200 ಚದರ ಅಡಿ"
+          },
+          "timeline": {
+            "value": "Complete construction in 8 months",
+            "status": "confirmed",
+            "turn": 1,
+            "kannada": "8 ತಿಂಗಳಲ್ಲಿ ಮನೆ ಮುಗಿಸಬೇಕು"
+          },
+          "budget": {
+            "value": "INR 4000000",
+            "kannada": "₹4000000",
+            "turn": 1,
+            "status": "confirmed"
+          },
+          "materials": {
+            "value": "INR 2500000",
+            "kannada": "₹2500000",
+            "turn": 1,
+            "status": "confirmed"
+          },
+          "labour": {
+            "value": "INR 1000000",
+            "kannada": "₹1000000",
+            "turn": 1,
+            "status": "confirmed"
+          }
+        }
+      ],
+      "summaries": {
+        "en-IN": "Build a 2-bedroom house.\nVijayanagar, Mysuru.\nBuilt-up area of 1200 sq ft.\nComplete construction in 8 months.\nClient budget ₹40,00,000.\nMaterials ₹25,00,000.\nLabour ₹10,00,000.\nMaterials and labour only ₹35,00,000.\nBudget less these two costs ₹5,00,000.\nFor discussion only. This is not a final quote.",
+        "kn-IN": "2 ಬೆಡ್‌ರೂಮ್ ಮನೆ ಕಟ್ಟಿಸಬೇಕು.\nವಿಜಯನಗರ, ಮೈಸೂರು.\nಒಟ್ಟು ನಿರ್ಮಾಣ ವಿಸ್ತೀರ್ಣ 1200 ಚದರ ಅಡಿ.\n8 ತಿಂಗಳಲ್ಲಿ ಮನೆ ಮುಗಿಸಬೇಕು.\nಗ್ರಾಹಕರ ಬಜೆಟ್ ₹40,00,000.\nಸಾಮಗ್ರಿಗಳ ವೆಚ್ಚ ₹25,00,000.\nಕೂಲಿ ವೆಚ್ಚ ₹10,00,000.\nಸಾಮಗ್ರಿ ಮತ್ತು ಕೂಲಿ ಮಾತ್ರ ₹35,00,000.\nಈ ಎರಡು ವೆಚ್ಚಗಳನ್ನು ಕಳೆದ ನಂತರದ ಮೊತ್ತ ₹5,00,000.\nಚರ್ಚೆಗಾಗಿ ಮಾತ್ರ. ಇದು ಅಂತಿಮ ದರಪಟ್ಟಿಯಲ್ಲ."
+      }
+    },
+    "use_case_id": "real_estate",
+    "summary": "2 ಬೆಡ್‌ರೂಮ್ ಮನೆ ಕಟ್ಟಿಸಬೇಕು.\nವಿಜಯನಗರ, ಮೈಸೂರು.\nಒಟ್ಟು ನಿರ್ಮಾಣ ವಿಸ್ತೀರ್ಣ 1200 ಚದರ ಅಡಿ.\n8 ತಿಂಗಳಲ್ಲಿ ಮನೆ ಮುಗಿಸಬೇಕು.\nಗ್ರಾಹಕರ ಬಜೆಟ್ ₹40,00,000.\nಸಾಮಗ್ರಿಗಳ ವೆಚ್ಚ ₹25,00,000.\nಕೂಲಿ ವೆಚ್ಚ ₹10,00,000.\nಸಾಮಗ್ರಿ ಮತ್ತು ಕೂಲಿ ಮಾತ್ರ ₹35,00,000.\nಈ ಎರಡು ವೆಚ್ಚಗಳನ್ನು ಕಳೆದ ನಂತರದ ಮೊತ್ತ ₹5,00,000.\nಚರ್ಚೆಗಾಗಿ ಮಾತ್ರ. ಇದು ಅಂತಿಮ ದರಪಟ್ಟಿಯಲ್ಲ.",
+    "missing_pillars": [
+      "Approvals",
+      "Scope",
+      "Payment"
+    ],
+    "completeness_score": 70,
+    "gaps": [
+      {
+        "field": "legal",
+        "severity": "critical",
+        "question": "ನಕ್ಷೆ ಮತ್ತು ಅನುಮತಿಗಳ ಜವಾಬ್ದಾರಿ ಯಾರದು? ಈಗಿನ ಸ್ಥಿತಿ ಏನು?",
+        "why_it_matters": "ಈ ವಿವರ ಇನ್ನೂ ಖಚಿತವಾಗಿಲ್ಲ."
+      },
+      {
+        "field": "exclusions",
+        "severity": "critical",
+        "question": "ಕೆಲಸದಲ್ಲಿ ಏನು ಸೇರಿದೆ? ಏನು ಸೇರಿಲ್ಲ?",
+        "why_it_matters": "ಈ ವಿವರ ಇನ್ನೂ ಖಚಿತವಾಗಿಲ್ಲ."
+      },
+      {
+        "field": "payment",
+        "severity": "critical",
+        "question": "ಹಂತವಾರು ಪಾವತಿ ಹೇಗೆ ಮಾಡಬೇಕು?",
+        "why_it_matters": "ಈ ವಿವರ ಇನ್ನೂ ಖಚಿತವಾಗಿಲ್ಲ."
+      }
+    ],
+    "prioritized_questions": [
+      "ನಕ್ಷೆ ಮತ್ತು ಅನುಮತಿಗಳ ಜವಾಬ್ದಾರಿ ಯಾರದು? ಈಗಿನ ಸ್ಥಿತಿ ಏನು?",
+      "ಕೆಲಸದಲ್ಲಿ ಏನು ಸೇರಿದೆ? ಏನು ಸೇರಿಲ್ಲ?",
+      "ಹಂತವಾರು ಪಾವತಿ ಹೇಗೆ ಮಾಡಬೇಕು?"
+    ],
+    "budget": "INR 4000000",
+    "timeline": "Complete construction in 8 months",
+    "revision_terms": null,
+    "asking_or_budget": null,
+    "location": "Vijayanagar, Mysuru",
+    "configuration": "Build a 2-bedroom house",
+    "construction": {
+      "budget": 4000000,
+      "materials": 2500000,
+      "labour": 1000000,
+      "subtotal": 3500000,
+      "difference": 500000
+    }
+  },
+  "agent_steps": [
+    {
+      "stage": "route",
+      "title": "ಮನೆ ನಿರ್ಮಾಣ"
+    },
+    {
+      "stage": "audit",
+      "title": "ವೆಚ್ಚ ಮತ್ತು ಬಾಕಿ ವಿವರಗಳ ಪರಿಶೀಲನೆ"
+    }
+  ]
+}

@@ -18,8 +18,10 @@ from backend.agents.state import (
     compact_json,
     make_agent_event,
 )
+from backend.agents.use_cases.real_estate import construction
+from backend.agents.use_cases.real_estate.schemas import ConstructionUpdate
 from backend.agents.validation import confirmed
-from backend.core.providers import ProviderRouter
+from backend.core.providers import LLMResult, ProviderRouter
 from backend.kannada import duration_digits, normalize_amounts
 from backend.languages import detect, mismatched_prose
 
@@ -44,7 +46,7 @@ class KannadaSummary(BaseModel):
 
 
 RULES = """Extract only explicit facts as concise standalone English sentences, one per key.
-Use the allowed keys for ONE domain. A client project is freelancer, property visits real_estate, otherwise generic.
+Use the allowed keys for ONE domain. Software or creative client projects are freelancer, house construction and property visits real_estate, otherwise generic.
 Capture ALL explicit facts including budget, timeline, integrations and payment. Return only changed keys. Replace corrected terms, merge additions with existing lists.
 Use removed only for an explicit deletion. Mark vague, undecided or unlimited terms unconfirmed.
 Conflicting alternatives need confirmation. Keep names, units, exclusions and negations.
@@ -100,8 +102,32 @@ def _stage(name: str, label: str, start: float, **meta) -> dict:
     return make_agent_event(name, label, duration_ms=elapsed, **meta)
 
 
-def _merge(prior: dict, update: BriefUpdate, spec: UseCaseSpec, evidence: str) -> dict:
-    fields = spec.brief_fields
+def _locked_domain(state: BaseAgentState) -> str | None:
+    if state.get("override_use_case"):
+        return state["override_use_case"]
+    if state.get("is_refine") and state.get("prior_output", {}).get("_brief"):
+        return state.get("active_use_case")
+    return None
+
+
+def construction_mode(state: BaseAgentState) -> bool:
+    context = state.get("language_context", {})
+    if any(context.get(key, "en-IN") not in {"kn-IN", "en-IN"}
+           for key in ("conversation_language", "output_language")):
+        return False
+    domain = _locked_domain(state)
+    return domain in (None, "", "real_estate") and (
+        "construction" in (state.get("prior_output") or {}) or construction.matches(state.get("transcript", ""))
+    )
+
+
+def _evidence(state: BaseAgentState) -> str:
+    text = _turn(state)
+    return construction.normalize(text) if construction_mode(state) else duration_digits(normalize_amounts(text))
+
+
+def _merge(prior: dict, update: BriefUpdate | ConstructionUpdate, spec: UseCaseSpec, evidence: str, *, building=False) -> dict:
+    fields = construction.FIELDS if building else spec.brief_fields
     facts = dict(prior.get("facts", {}))
     version = prior.get("version", 0) + 1
     changed = {}
@@ -117,8 +143,22 @@ def _merge(prior: dict, update: BriefUpdate, spec: UseCaseSpec, evidence: str) -
             amounts = {n for n in _numbers(value) if float(n) >= 1000}
             if amounts - _numbers(evidence).keys():
                 status = "conflicting"
-        changed[item.key] = {"value": value, "status":status, "turn":version}
+        if building and status == "confirmed":
+            if item.key in {"budget", "materials", "labour"} and not construction.amount(value):
+                status = "unconfirmed"
+            if _numbers(value) - (_numbers(evidence) + _numbers(facts.get(item.key, {}).get("value", ""))):
+                status = "conflicting"
+        change = {"value": value, "status":status, "turn":version}
+        if building:
+            change["kannada"] = item.kannada
+            if status == "confirmed" and item.key not in construction.LABELS and (
+                not item.kannada.strip() or _numbers(item.kannada) != _numbers(value)
+            ):
+                change["status"] = "conflicting"
+        changed[item.key] = change
 
+    if building:
+        construction.reconcile(changed, evidence, version)
     if spec.normalize_updates:
         spec.normalize_updates(changed)
     if spec.extract_terms:
@@ -176,10 +216,11 @@ def add_brief_nodes(graph, router: ProviderRouter, registry: UseCaseRegistry):
 
     async def prepare(state: BaseAgentState):
         start = time.monotonic()
-        raw = duration_digits(normalize_amounts(_turn(state)))
+        raw = _evidence(state)
         working = raw
         source = detect(raw)
-        if source == "kn-IN" and len(raw) <= 2000 and re.search("[ಀ-೿]",raw):
+        rates = construction_mode(state) and construction.rate_update(raw, state.get("prior_output", {}).get("_brief", {}))
+        if not rates and source == "kn-IN" and len(raw) <= 2000 and re.search("[ಀ-೿]",raw):
             try:
                 working = await _translate(router, raw, "en-IN")
             except (RuntimeError, TimeoutError, ValueError):
@@ -191,27 +232,46 @@ def add_brief_nodes(graph, router: ProviderRouter, registry: UseCaseRegistry):
 
     async def extract(state: BaseAgentState):
         start = time.monotonic()
-        locked = state.get("override_use_case") or (state.get("active_use_case") if state.get("is_refine") else None)
+        locked = _locked_domain(state)
         prior = state.get("prior_output", {}).get("_brief", {}) if state.get("is_refine") else {}
+        building = construction_mode(state)
+        if building:
+            locked = "real_estate"
         if not locked:
             locked = next((s.id for s in registry.list_specs() if s.matches_note and s.matches_note(_turn(state))), None)
         catalog = {spec.id:list(spec.brief_fields) for spec in registry.list_specs() if not locked or spec.id == locked}
+        if building:
+            catalog = {"real_estate": list(construction.FIELDS)}
         current = {k:v["value"] for k,v in prior.get("facts",{}).items() if v["status"] == "confirmed"}
         note = state.get("working_text", "")
-        result = await router.invoke_llm([
-            SystemMessage(content=RULES + "\nAllowed: " + compact_json(catalog)),
-            HumanMessage(content=compact_json({"current":current,"note":note})),
-        ],tier="fast", interactive=True, structured_schema=BriefUpdate,temperature=0)
-        update: BriefUpdate = result.output
+        evidence = _evidence(state)
+        data = {"current":current, "note":note}
+        if building and note != evidence:
+            data["original"] = evidence
+        prompt = construction.RULES if building else RULES
+        rates = construction.rate_update(evidence, prior) if building else None
+        if rates:
+            result = LLMResult(rates, "local", "unit_rates")
+        else:
+            result = await router.invoke_llm([
+                SystemMessage(content=prompt + "\nAllowed: " + compact_json(catalog)),
+                HumanMessage(content=compact_json(data)),
+            ], tier="reasoning" if building else "fast", interactive=True,
+               structured_schema=ConstructionUpdate if building else BriefUpdate, temperature=0)
+        update = result.output
         domain = locked or update.use_case_id
         spec = registry.get(domain)
         if not spec or not spec.brief_fields:
             raise ValueError("Unknown brief type")
-        brief = _merge(prior, update, spec, duration_digits(normalize_amounts(_turn(state))))
+        brief = _merge(prior, update, spec, evidence, building=building)
         kn = state.get("language_context", {}).get("conversation_language") == "kn-IN"
-        output = _present(brief, domain, spec.brief_fields, kn)
-        if spec.brief_metrics:
-            output.update(spec.brief_metrics({k:v["value"] for k,v in brief["facts"].items() if v["status"] == "confirmed"}))
+        output = _present(brief, domain, construction.FIELDS if building else spec.brief_fields, kn)
+        metrics = construction.metrics if building else spec.brief_metrics
+        if metrics:
+            output.update(metrics({k:v["value"] for k,v in brief["facts"].items() if v["status"] == "confirmed"}))
+        if building:
+            brief["summaries"] = construction.summaries(brief["facts"], output["construction"])
+            output["summary"] = brief["summaries"]["en-IN"]
         event = _stage("brief_facts", "ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗಿದೆ" if kn else "Checked requirements", start,
                        total_tokens=result.total_tokens, provider=result.provider, model=result.model,
                        gaps_found=len(output["gaps"]))
@@ -225,7 +285,7 @@ def add_brief_nodes(graph, router: ProviderRouter, registry: UseCaseRegistry):
         target = state.get("language_context", {}).get("output_language")
         if target == "kn-IN":
             try:
-                output["summary"] = await localize(router, output["summary"])
+                output["summary"] = output["_brief"]["summaries"].get(target) or await localize(router, output["summary"])
                 output["_brief"]["summaries"][target] = output["summary"]
             except (ValueError, RuntimeError, TimeoutError):
                 output["_translation_pending"] = True

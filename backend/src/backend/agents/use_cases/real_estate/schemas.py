@@ -10,9 +10,11 @@ from pydantic import BaseModel, Field
 class PropertyExtract(BaseModel):
     """Facts extracted strictly from spoken site visit or property notes."""
 
-    visit_intent: Literal["buying", "renting", "selling", "investing", "unknown"] = Field(
-        default="unknown",
-        description="Visit intent.",
+    visit_intent: Literal["buying", "renting", "selling", "investing", "unknown"] = (
+        Field(
+            default="unknown",
+            description="Visit intent.",
+        )
     )
     property_type: str | None = Field(
         default=None,
@@ -92,11 +94,46 @@ class PropertyStrategistOutput(BaseModel):
     """Final verdict, broker/seller questions, and ready-to-send WhatsApp message."""
 
     visit_summary: str = Field(description="Concise 2-3 sentence visit summary.")
-    scorecard_verdict: str = Field(description="Deal readiness verdict and key blocker.")
+    scorecard_verdict: str = Field(
+        description="Deal readiness verdict and key blocker."
+    )
     prioritized_questions: list[str] = Field(
         default_factory=list,
         description="Top 3-5 due-diligence questions.",
     )
-    whatsapp_broker_message: str = Field(description="Polite WhatsApp message to broker/owner.")
+    whatsapp_broker_message: str = Field(
+        description="Polite WhatsApp message to broker/owner."
+    )
     email_subject: str = Field(description="Concise email subject.")
-    email_follow_up: str = Field(description="Confirmation email requesting docs & cost sheet.")
+    email_follow_up: str = Field(
+        description="Confirmation email requesting docs & cost sheet."
+    )
+
+
+class ConstructionFact(BaseModel):
+    key: Literal[
+        "property",
+        "location",
+        "area",
+        "budget",
+        "materials",
+        "labour",
+        "timeline",
+        "legal",
+        "exclusions",
+        "payment",
+        "details",
+        "costs",
+        "observations",
+    ]
+    value: str = Field(
+        max_length=600, description="English fact, including subject and negation"
+    )
+    kannada: str = Field(
+        max_length=600, description="Same fact in Kannada with identical digits"
+    )
+    status: Literal["confirmed", "unconfirmed", "conflicting", "removed"]
+
+
+class ConstructionUpdate(BaseModel):
+    changes: list[ConstructionFact] = Field(min_length=1, max_length=16)

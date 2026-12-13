@@ -343,7 +343,8 @@ class ProviderRouter:
             chain.append(("sarvam", "sarvam-105b"))
 
         if interactive:
-            chain = [("groq", self.settings.groq_fast_model), ("sarvam", "sarvam-105b"),
+            model = self.settings.groq_reasoning_model if tier == "reasoning" else self.settings.groq_fast_model
+            chain = [("groq", model), ("sarvam", "sarvam-105b"),
                      ("gemini", self.settings.gemini_model)]
         callbacks = build_langchain_callbacks(self.settings)
         config: RunnableConfig | None = {"callbacks": callbacks} if callbacks else None
@@ -390,7 +391,7 @@ class ProviderRouter:
                 return await runnable.ainvoke(messages, config=config)
 
             try:
-                async with asyncio.timeout(6 if interactive else 30):
+                async with asyncio.timeout((10 if tier == "reasoning" else 6) if interactive else 30):
                     raw_result = await execute_with_pool(pool, _call)
                 if (
                     structured_schema is not None
@@ -752,7 +753,10 @@ class ProviderRouter:
                 locale = canonical(voice)
                 if locale and locale.lower() not in EDGE_VOICE_BY_LANG:
                     raise RuntimeError("No matching voice available")
-                return await self._tts_edge(text, resolve_edge_voice(voice))
+                try:
+                    return await self._tts_edge(text, resolve_edge_voice(voice))
+                except (OSError, TimeoutError) as exc:
+                    errors.append(str(exc))
 
         raise RuntimeError(f"All TTS providers failed: {'; '.join(errors)}")
 

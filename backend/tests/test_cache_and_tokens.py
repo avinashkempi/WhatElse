@@ -135,7 +135,7 @@ class _CountingFakeRouter(ProviderRouter):
 
 def test_demo_fixture_cache_loads_english_and_kannada_presets():
     cache = DemoFixtureCache()
-    assert len(cache) == 4
+    assert len(cache) == 5
     assert cache.match("ಮೈಸೂರಿನಲ್ಲಿ ಮುಂದಿನ ತಿಂಗಳು 30 ಜನರಿಗೆ ಛಾಯಾಗ್ರಹಣ ಕಾರ್ಯಾಗಾರ ನಡೆಸಬೇಕು. ಬಜೆಟ್ ಐವತ್ತು ಸಾವಿರ ಅಲ್ಲ, ಅರವತ್ತು ಸಾವಿರ ರೂಪಾಯಿ.")["language"] == "kn-IN"
 
     freelancer_text = (

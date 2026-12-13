@@ -19,7 +19,7 @@ function generatedDrafts(session: SessionRecord): Partial<Record<ReviewFormat, s
   const email = get("email_follow_up");
   return {
     scope: session.use_case_id === "freelancer" ? get("summary") : "",
-    visit: session.use_case_id === "real_estate" ? get("summary") : "",
+    visit: session.use_case_id === "real_estate" && !session.structured_output.construction ? get("summary") : "",
     whatsapp: get("whatsapp_follow_up"),
     email: email && subject ? `${session.language_context?.output_language === "kn-IN" ? "ವಿಷಯ" : "Subject"}: ${subject}\n\n${email}` : email,
     note: get("draft_action_message"),

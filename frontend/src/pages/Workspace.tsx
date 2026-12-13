@@ -61,7 +61,7 @@ const DEMO_SAMPLES = {
   freelancer:
     "Just got off a call with a D2C skincare founder. They want a Shopify storefront redesign with custom quiz flow and Razorpay checkout. Need it live before Diwali, budget around 90k INR, didn't lock revision limits yet.",
   real_estate:
-    "Visited a 3 BHK apartment in Whitefield today, 1,450 sq ft carpet area, builder asking 1.35 Cr. Great natural light and walking distance to metro, but they haven't shared the RERA ID or car parking cost yet.",
+    "ಮೈಸೂರಿನ ವಿಜಯನಗರದಲ್ಲಿ ಎರಡು ಬೆಡ್‌ರೂಮ್ ಮನೆ ಕಟ್ಟಿಸಬೇಕು. ಒಟ್ಟು ನಿರ್ಮಾಣ ವಿಸ್ತೀರ್ಣ 1200 ಚದರ ಅಡಿ. ಬಜೆಟ್ ನಲವತ್ತು ಲಕ್ಷ ರೂಪಾಯಿ. ಸಾಮಗ್ರಿಗಳ ಒಟ್ಟು ವೆಚ್ಚ ಇಪ್ಪತ್ತೈದು ಲಕ್ಷ ರೂಪಾಯಿ. ಕೂಲಿ ಹತ್ತು ಲಕ್ಷ ರೂಪಾಯಿ. ಎಂಟು ತಿಂಗಳಲ್ಲಿ ಮನೆ ಮುಗಿಸಬೇಕು.",
   generic:
     "Thinking about running a weekend AI builders meetup in Indiranagar next month with 40 seats, lightning demos, and coffee sponsors, but haven't locked venue or pricing.",
 };
@@ -298,7 +298,7 @@ export function Workspace() {
       setErrorBanner("Uncertain language. Review the transcript and select the conversation language before submitting.");
       return;
     }
-    await runTranscriptPipeline(speech.text, undefined, { speech });
+    await runTranscriptPipeline(speech.text, undefined, { speech, bypassCache: true });
   };
 
   const handleHeroMicToggle = async () => {
@@ -554,6 +554,7 @@ export function Workspace() {
   };
 
   const output = (activeSession?.structured_output || {}) as Record<string, unknown>;
+  const building = Boolean(output.construction);
   const brief = output._brief as Brief | undefined;
   const changePresentation = async (language: string, format?: ReviewFormat) => {
     if (!activeSession || !brief || presenting || isStreaming) return;
@@ -932,7 +933,7 @@ export function Workspace() {
             <div className="examples">
               {([
                 ["freelancer", BriefcaseBusiness, "Freelancers", "Client project scopes, budgets & revision limits", true],
-                ["real_estate", HardHat, "Contractors", "Site visits, property & cost readiness", true],
+                ["real_estate", HardHat, "Contractors", "ಕನ್ನಡ · House plans, materials & labour", true],
                 ["generic", Lightbulb, "General Notes", "Brainstorms, plans & open questions", false],
                 ["generic_kn", Lightbulb, "ಕನ್ನಡ · Kannada", "Regional voice briefs & translation", false],
               ] as const).map(([id, Icon, title, description, featured]) => (
@@ -968,6 +969,7 @@ export function Workspace() {
                 )}
               </div>
               <h1 className="font-editorial">{activeUseCaseId === "freelancer" ? (inKannada ? "ಯೋಜನೆಯ ವಿವರ" : "Project brief") :
+                building ? (inKannada ? "ಮನೆ ನಿರ್ಮಾಣ" : "House construction") :
                 activeUseCaseId === "real_estate" ? (inKannada ? "ಆಸ್ತಿ ಭೇಟಿ" : "Property visit") : (inKannada ? "ಯೋಜನೆಯ ಸಾರಾಂಶ" : "Idea brief")}</h1>
             </div>
             <div className="studio-document">
@@ -1230,10 +1232,10 @@ export function Workspace() {
                         {activeUseCaseId === "freelancer"
                           ? "Scope Summary"
                           : activeUseCaseId === "real_estate"
-                            ? "Site Visit Verdict"
+                            ? building ? (inKannada ? "ನಿರ್ಮಾಣದ ವಿವರಗಳು" : "Construction brief") : "Site Visit Verdict"
                             : String(output.detected_category || "Brief Summary")}
                       </h2>
-                      <p lang={drafts} dir="auto" className="overview-summary-prose">
+                      <p lang={drafts} dir="auto" className="overview-summary-prose" style={building ? { whiteSpace: "pre-line" } : undefined}>
                         {String(output.summary || "")}
                       </p>
                       {!brief && drafts && !!output.summary && <Translation key={activeSession.id + String(output.summary)} text={String(output.summary)} source={drafts} />}
@@ -1285,6 +1287,7 @@ export function Workspace() {
                       </details>
                     )}
                     <ReadinessVisual
+                      kannada={inKannada}
                       useCaseId={activeUseCaseId}
                       score={activeSession.completeness_score}
                       missingPillars={missingPillars}
@@ -1576,7 +1579,7 @@ export function Workspace() {
                       ? useCases
                       : [
                           { id: "freelancer", title: "Freelancer Brief" },
-                          { id: "real_estate", title: "Real Estate Site Visit" },
+                          { id: "real_estate", title: "Real Estate & Construction" },
                           { id: "generic", title: "Universal Gap Finder" },
                         ]
                     ).map((uc) => (

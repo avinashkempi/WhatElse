@@ -119,9 +119,9 @@ def build_default_registry() -> UseCaseRegistry:
             id="real_estate",
             brief_fields=real_estate_fields,
             brief_metrics=property_metrics,
-            title="Real Estate Site Visit",
+            title="Real Estate & Construction",
             description=(
-                "Apartment, villa, plot, or commercial property site visits, rent or purchase "
+                "Contractor house construction, material and labour budgets, apartment, villa, plot, or commercial property site visits, rent or purchase "
                 "evaluations, broker pitches, RERA/OC/title checks, sq.ft pricing, and hidden fees."
             ),
             examples=[

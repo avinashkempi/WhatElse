@@ -9,7 +9,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 
-from backend.agents.brief import add_brief_nodes
+from backend.agents.brief import add_brief_nodes, construction_mode
 from backend.agents.registry import UseCaseRegistry, build_default_registry
 from backend.agents.state import (
     BaseAgentState,
@@ -176,7 +176,7 @@ def build_orchestrator_graph(
 
     add_brief_nodes(graph, router, active_registry)
     graph.add_conditional_edges(START, lambda state: (
-        "brief_input" if state.get("language_context", {}).get("compact") else "orchestrator_router"
+        "brief_input" if state.get("language_context", {}).get("compact") or construction_mode(state) else "orchestrator_router"
     ), ["brief_input", "orchestrator_router"])
     graph.add_conditional_edges("orchestrator_router", select_subgraph_node, route_map)
 
