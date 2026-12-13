@@ -6,15 +6,15 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  HardHat,
   History,
-  Layers,
+  Languages,
   Mic,
   Moon,
   Paperclip,
   Pencil,
   Plus,
   BriefcaseBusiness,
-  House,
   Lightbulb,
   ArrowUpRight,
   Square,
@@ -855,7 +855,7 @@ export function Workspace() {
                 />
                 {["auto", "kn-IN", "en-IN"].includes(inputLanguage) &&
                   ["auto", "kn-IN", "en-IN"].includes(outputLanguage) && (
-                    <div className="flex justify-center border-t border-[var(--border-subtle)] px-4 py-2">
+                    <div className="intake-quick-brief">
                       <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]">
                         <input
                           type="checkbox"
@@ -915,7 +915,7 @@ export function Workspace() {
               </form>
             </div>
             <div className="example-heading">
-              <h2>{demoLiveMode ? "Live examples · uses API credits" : "Saved examples · original language"}</h2>
+              <h2>{demoLiveMode ? "Use cases · live examples (uses API credits)" : "Use cases · saved examples"}</h2>
               <button
                 type="button"
                 role="switch"
@@ -931,16 +931,25 @@ export function Workspace() {
             </div>
             <div className="examples">
               {([
-                ["freelancer", BriefcaseBusiness, "Freelancer Brief", "Shopify redesign"],
-                ["real_estate", House, "Real Estate Visit", "Whitefield apartment"],
-                ["generic", Lightbulb, "Generic Idea", "Weekend meetup"],
-                ["generic_kn", Lightbulb, "ಕನ್ನಡ · Kannada", "ಛಾಯಾಗ್ರಹಣ ಕಾರ್ಯಾಗಾರ"],
-              ] as const).map(([id, Icon, title, example]) => (
-                <button type="button" key={id} className="example tactile-press"
+                ["freelancer", BriefcaseBusiness, "Freelancers", "Client project scopes, budgets & revision limits", true],
+                ["real_estate", HardHat, "Contractors", "Site visits, property & cost readiness", true],
+                ["generic", Lightbulb, "General Notes", "Brainstorms, plans & open questions", false],
+                ["generic_kn", Lightbulb, "ಕನ್ನಡ · Kannada", "Regional voice briefs & translation", false],
+              ] as const).map(([id, Icon, title, description, featured]) => (
+                <button
+                  type="button"
+                  key={id}
+                  data-featured={featured ? "true" : undefined}
+                  className="example tactile-press"
                   disabled={isStreaming || voice.isRecording || voice.isTranscribing}
-                  onClick={() => runTranscriptPipeline(DEMO_SAMPLES[id], undefined, { bypassCache: demoLiveMode, demo: !demoLiveMode })}>
-                  <Icon size={23} strokeWidth={1.55} aria-hidden="true" />
-                  <span className="min-w-0"><strong>{example}</strong><small>{title}</small></span>
+                  onClick={() => runTranscriptPipeline(DEMO_SAMPLES[id], undefined, { bypassCache: demoLiveMode, demo: !demoLiveMode })}
+                >
+                  <Icon size={22} strokeWidth={1.6} aria-hidden="true" />
+                  <span className="min-w-0">
+                    {featured && <span className="example-eyebrow">Core use case</span>}
+                    <strong>{title}</strong>
+                    <small>{description}</small>
+                  </span>
                   <ArrowUpRight size={17} aria-hidden="true" />
                 </button>
               ))}
@@ -963,7 +972,7 @@ export function Workspace() {
             </div>
             <div className="studio-document">
               {brief && !isStreaming && (
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2">
+                <div className="language-bar mb-3">
                   <span className="font-mono text-xs text-[var(--text-muted)]">
                     {inKannada ? "ಸಾರಾಂಶ" : "Summary"} · v{brief.version}
                   </span>
@@ -989,7 +998,7 @@ export function Workspace() {
                   {!!output._translation_pending && (
                     <p
                       role="alert"
-                      className="w-full rounded-sm border border-[var(--status-warning)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--status-warning)]"
+                      className="w-full rounded-md border border-[var(--status-warning)] bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--status-warning)]"
                     >
                       ಕನ್ನಡ ಅನುವಾದ ಲಭ್ಯವಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು ಕನ್ನಡ ಆಯ್ಕೆಮಾಡಿ.
                     </p>
@@ -999,15 +1008,18 @@ export function Workspace() {
               {!brief && conversation && (
                 <details className="disclosure-card mb-3">
                   <summary>
-                    <span>{inKannada ? "ಭಾಷೆ ಬದಲಿಸಿ" : "Change language"}</span>
-                    <ChevronDown size={15} aria-hidden="true" />
+                    <span className="inline-flex items-center gap-2">
+                      <Languages size={15} className="text-[var(--brand)]" aria-hidden="true" />
+                      <span>{inKannada ? "ಭಾಷೆ ಬದಲಿಸಿ" : "Change language"}</span>
+                    </span>
+                    <ChevronDown size={15} className="disclosure-chevron" aria-hidden="true" />
                   </summary>
-                  <div className="text-sm text-[var(--text-muted)]">
+                  <div className="language-disclosure-body">
                     <p>Start a new brief with the original note. Your existing drafts and updates stay in history.</p>
                     <button
                       type="button"
                       disabled={isStreaming || voice.isRecording || voice.isTranscribing}
-                      className="review-button compact mt-3"
+                      className="review-button compact"
                       onClick={() => {
                         setQuickInput(activeSession.transcript);
                         setInputLanguage(conversation);
@@ -1211,25 +1223,25 @@ export function Workspace() {
                     role="tabpanel"
                     aria-labelledby="tab-overview"
                     hidden={activeTab !== "overview"}
-                    className="space-y-5 p-4 sm:p-6"
+                    className="overview-body"
                   >
-                    <div>
-                      <h2 className="font-editorial text-2xl">
+                    <div className="overview-summary-head">
+                      <h2 className="font-editorial">
                         {activeUseCaseId === "freelancer"
                           ? "Scope Summary"
                           : activeUseCaseId === "real_estate"
                             ? "Site Visit Verdict"
                             : String(output.detected_category || "Brief Summary")}
                       </h2>
-                      <p lang={drafts} dir="auto" className="mt-2 text-sm leading-relaxed text-[var(--text-primary)]">
+                      <p lang={drafts} dir="auto" className="overview-summary-prose">
                         {String(output.summary || "")}
                       </p>
                       {!brief && drafts && !!output.summary && <Translation key={activeSession.id + String(output.summary)} text={String(output.summary)} source={drafts} />}
                       {typeof output.scorecard_verdict === "string" &&
                         output.scorecard_verdict && (
-                          <div className="mt-3 flex items-start gap-2 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--text-primary)]">
+                          <div className="overview-verdict">
                             <Compass
-                              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
+                              className="mt-0.5 h-4 w-4 shrink-0"
                               aria-hidden="true"
                             />
                             <span>{output.scorecard_verdict}</span>
@@ -1252,7 +1264,7 @@ export function Workspace() {
                       <details className="disclosure-card">
                         <summary>
                           <span>{inKannada ? "ಬದಲಾವಣೆಗಳು" : "Change history"} · English</span>
-                          <ChevronDown size={15} aria-hidden="true" />
+                          <ChevronDown size={15} className="disclosure-chevron" aria-hidden="true" />
                         </summary>
                         <div className="grid gap-3 text-sm">
                           {brief.history.map((turn, index) => (
@@ -1279,7 +1291,7 @@ export function Workspace() {
                       output={output}
                     />
 
-                    {/* Structured Highlights / Deliverables / Facts as Icon Cards */}
+                    {/* Structured Highlights / Deliverables / Facts */}
                     {(
                       [
                         ["Deliverables", output.deliverables],
@@ -1293,39 +1305,37 @@ export function Workspace() {
                       ([title, list]) =>
                         Array.isArray(list) &&
                         list.length > 0 && (
-                          <div key={title}>
-                            <h3 className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
+                          <section key={title}>
+                            <h3 className="overview-section-label">
                               {title}
                             </h3>
-                            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                            <ul className="overview-list-grid">
                               {(list as string[]).map((item) => (
-                                <div
+                                <li
                                   key={item}
-                                  className="flex items-start gap-2 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs leading-relaxed text-[var(--text-primary)]"
+                                  className="overview-list-item"
                                 >
-                                  <Layers
-                                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
-                                    aria-hidden="true"
-                                  />
+                                  <span className="overview-list-dot" aria-hidden="true" />
                                   <span>{item}</span>
-                                </div>
+                                </li>
                               ))}
-                            </div>
-                          </div>
+                            </ul>
+                          </section>
                         )
                     )}
 
                     {/* Risk Flags as Clean Visual Cards */}
                     {Array.isArray(output.risk_flags) && output.risk_flags.length > 0 && (
-                      <div>
-                        <h3 className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
+                      <section>
+                        <h3 className="overview-section-label">
                           Watch-Outs
                         </h3>
-                        <div className="mt-2 grid gap-2.5 sm:grid-cols-2">
+                        <div className="grid gap-2.5 sm:grid-cols-2">
                           {(output.risk_flags as RiskFlag[]).map((r, idx) => (
                             <article
                               key={`${r.title}-${idx}`}
-                              className="flex items-start gap-2.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3"
+                              data-severity={r.severity}
+                              className="overview-risk-card"
                             >
                               <AlertTriangle
                                 className={`mt-0.5 h-4 w-4 shrink-0 ${
@@ -1335,40 +1345,40 @@ export function Workspace() {
                                 }`}
                                 aria-hidden="true"
                               />
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="text-xs font-semibold text-[var(--text-primary)]">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-[13px] font-semibold text-[var(--text-primary)]">
                                     {r.title}
                                   </span>
-                                  <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                                  <span className="overview-risk-badge">
                                     {r.severity}
                                   </span>
                                 </div>
-                                <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                                <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
                                   {r.reason}
                                 </p>
                               </div>
                             </article>
                           ))}
                         </div>
-                      </div>
+                      </section>
                     )}
 
                     {/* Quiet CTA Banner to Missing Details Tab */}
                     {gapsList.length > 0 && (
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-3">
+                      <div className="overview-cta">
                         <div>
-                          <p className="text-sm font-medium text-[var(--text-primary)]">
+                          <p className="text-sm font-semibold text-[var(--text-primary)]">
                             A few details are still missing
                           </p>
-                          <p className="text-xs text-[var(--text-muted)]">
+                          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                             Record or attach answers in one consolidated update.
                           </p>
                         </div>
                         <button
                           type="button"
                           onClick={() => setActiveTab("gaps")}
-                          className="tactile-press inline-flex items-center gap-1.5 rounded-sm bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+                          className="tactile-press inline-flex min-h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
                         >
                           <span>Fill Missing Details</span>
                           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

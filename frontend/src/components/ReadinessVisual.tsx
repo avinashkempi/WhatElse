@@ -160,14 +160,16 @@ export function ReadinessVisual({
   return (
     <div className="space-y-4">
       {/* Pillar Coverage Visual Graph */}
-      <div className="rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+      <div className="coverage-card">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div>
               <p className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
                 Coverage Overview
               </p>
-              <p className="text-sm font-semibold text-[var(--text-primary)]">{status.label}</p>
+              <p className="mt-0.5 text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+                {status.label}
+              </p>
             </div>
           </div>
 
@@ -188,7 +190,7 @@ export function ReadinessVisual({
           {pillarStates.map((pillar) => (
             <div
               key={pillar.label}
-              className={`h-1.5 rounded-full transition-colors ${
+              className={`h-2 rounded-full transition-colors ${
                 pillar.covered
                   ? "bg-[var(--status-success)]"
                   : "bg-[var(--border-strong)] opacity-45"
@@ -198,17 +200,14 @@ export function ReadinessVisual({
         </div>
 
         {/* Icon Pillar Cards */}
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(118px,1fr))]">
+        <div className="mt-3.5 grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(122px,1fr))]">
           {pillarStates.map((pillar) => {
             const Icon = pillar.icon;
             return (
               <div
                 key={pillar.label}
-                className={`flex items-center gap-2 rounded-sm border px-2.5 py-2 text-xs ${
-                  pillar.covered
-                    ? "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                    : "border-dashed border-[var(--border-strong)] bg-transparent text-[var(--text-muted)]"
-                }`}
+                data-covered={pillar.covered}
+                className="pillar-chip"
               >
                 <Icon
                   className={`h-3.5 w-3.5 shrink-0 ${
@@ -218,9 +217,9 @@ export function ReadinessVisual({
                 />
                 <span className="truncate font-medium">{pillar.label}</span>
                 {pillar.covered ? (
-                  <CheckCircle2 className="ml-auto h-3 w-3 shrink-0 text-[var(--status-success)]" aria-hidden="true" />
+                  <CheckCircle2 className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" aria-hidden="true" />
                 ) : (
-                  <CircleDashed className="ml-auto h-3 w-3 shrink-0 text-[var(--status-warning)]" aria-hidden="true" />
+                  <CircleDashed className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--status-warning)]" aria-hidden="true" />
                 )}
               </div>
             );
@@ -252,16 +251,18 @@ export function ReadinessVisual({
             return (
               <div
                 key={item.label}
-                className="flex items-start gap-2.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3"
+                className="snapshot-card"
               >
-                <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                <span className="snapshot-icon">
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
                 <div className="min-w-0">
                   <div className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
                     {item.label}
                   </div>
                   <div
-                    className={`mt-0.5 truncate text-xs font-medium ${
-                      item.val.missing ? "text-[var(--text-muted)]" : "text-[var(--text-primary)]"
+                    className={`mt-0.5 truncate text-[13px] font-semibold ${
+                      item.val.missing ? "font-medium text-[var(--text-muted)]" : "text-[var(--text-primary)]"
                     }`}
                     title={item.val.text}
                   >
@@ -273,8 +274,8 @@ export function ReadinessVisual({
           })}
 
           {/* Visual Scope-Creep Posture Card */}
-          <div className="flex flex-col justify-between rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
-            <div className="flex items-center justify-between gap-2">
+          <div className="snapshot-card flex-col justify-between gap-2">
+            <div className="flex w-full items-center justify-between gap-2">
               <span className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
                 Scope Risk
               </span>
@@ -289,7 +290,7 @@ export function ReadinessVisual({
                 aria-hidden="true"
               />
             </div>
-            <div className="mt-1.5 flex items-center gap-2">
+            <div className="flex w-full items-center gap-2.5">
               <div className="grid flex-1 grid-cols-3 gap-1" aria-hidden="true">
                 {[0, 1, 2].map((seg) => {
                   const activeCount = riskLevel === "high" ? 3 : riskLevel === "medium" ? 2 : 1;
@@ -309,7 +310,7 @@ export function ReadinessVisual({
                   );
                 })}
               </div>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-primary)]">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-primary)]">
                 {riskLevel}
               </span>
             </div>
@@ -350,16 +351,18 @@ export function ReadinessVisual({
             return (
               <div
                 key={item.label}
-                className="flex items-start gap-2.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3"
+                className="snapshot-card"
               >
-                <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                <span className="snapshot-icon">
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
                 <div className="min-w-0">
                   <div className="font-mono text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
                     {item.label}
                   </div>
                   <div
-                    className={`mt-0.5 truncate text-xs font-medium ${
-                      item.val.missing ? "text-[var(--text-muted)]" : "text-[var(--text-primary)]"
+                    className={`mt-0.5 truncate text-[13px] font-semibold ${
+                      item.val.missing ? "font-medium text-[var(--text-muted)]" : "text-[var(--text-primary)]"
                     }`}
                     title={item.val.text}
                   >

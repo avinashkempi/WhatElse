@@ -56,6 +56,6 @@ export function Translation({ text, source }: { text: string; source: string }) 
       {busy ? "Translating…" : visible ? "Hide translation" : target === "kn-IN" ? "View in ಕನ್ನಡ" : "View in English"}
     </button>
     {error && <p role="alert" className="mt-1.5 text-xs text-[var(--status-danger)]">{error}</p>}
-    {visible && <p lang={target} dir="auto" className="mt-2 whitespace-pre-wrap rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-sm leading-relaxed text-[var(--text-primary)]">{result}</p>}
+    {visible && <p lang={target} dir="auto" className="mt-2 whitespace-pre-wrap rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm leading-relaxed text-[var(--text-primary)]">{result}</p>}
   </div>;
 }
